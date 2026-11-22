@@ -2,14 +2,31 @@
 
 import React, { useState } from 'react';
 import ReactMarkdown from 'react-markdown';
-import { Check, Copy, Terminal } from 'lucide-react';
+import {
+  AlertTriangle,
+  Check,
+  CheckCircle2,
+  Copy,
+  Info,
+  ShieldAlert,
+  Sparkles,
+  Terminal,
+} from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Card } from '@/components/ui/card';
 
 export interface MarkdownPostMortemProps {
   content: string;
 }
 
-function CodeBlock({ children, className }: { children: React.ReactNode; className?: string }) {
+function CodeBlock({
+  children,
+  className,
+}: {
+  children: React.ReactNode;
+  className?: string;
+}) {
   const [copied, setCopied] = useState(false);
   const text = String(children).replace(/\n$/, '');
 
@@ -19,21 +36,27 @@ function CodeBlock({ children, className }: { children: React.ReactNode; classNa
     setTimeout(() => setCopied(false), 2000);
   };
 
+  const isSql =
+    className?.includes('sql') ||
+    text.toLowerCase().includes('select ') ||
+    text.toLowerCase().includes('from ') ||
+    text.toLowerCase().includes('where ');
+
   return (
-    <div className="relative my-4 rounded-xl border border-gray-800 bg-[#070b14] overflow-hidden group">
-      <div className="flex items-center justify-between px-4 py-2 border-b border-gray-800/80 bg-gray-900/60 text-xs text-gray-400">
-        <div className="flex items-center gap-1.5 font-mono">
-          <Terminal className="h-3.5 w-3.5 text-blue-400" />
-          <span>telemetry-snapshot</span>
+    <div className="relative my-3 rounded-xl border border-border bg-[#05070a] overflow-hidden group shadow-inner">
+      <div className="flex items-center justify-between px-3.5 py-1.5 border-b border-border/80 bg-secondary/60 text-xs text-muted-foreground">
+        <div className="flex items-center gap-1.5 font-mono text-[11px]">
+          <Terminal className="h-3 w-3 text-primary" />
+          <span>{isSql ? 'query-snapshot.sql' : 'telemetry-snippet'}</span>
         </div>
         <button
           onClick={copyToClipboard}
-          className="flex items-center gap-1 px-2 py-1 rounded bg-gray-800/60 hover:bg-gray-800 text-gray-300 hover:text-white transition-colors text-[11px]"
+          className="flex items-center gap-1 px-2 py-0.5 rounded bg-card hover:bg-accent text-muted-foreground hover:text-foreground transition-colors text-[11px] font-mono border border-border/60"
         >
           {copied ? (
             <>
-              <Check className="h-3 w-3 text-emerald-400" />
-              <span className="text-emerald-400">Copied</span>
+              <Check className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
+              <span className="text-emerald-600 dark:text-emerald-400 font-semibold">Copied</span>
             </>
           ) : (
             <>
@@ -43,7 +66,7 @@ function CodeBlock({ children, className }: { children: React.ReactNode; classNa
           )}
         </button>
       </div>
-      <div className="p-4 overflow-x-auto font-mono text-xs text-gray-200 leading-relaxed">
+      <div className="p-3.5 overflow-x-auto font-mono text-xs text-slate-100 leading-relaxed">
         <pre className={className}>
           <code>{children}</code>
         </pre>
@@ -53,36 +76,99 @@ function CodeBlock({ children, className }: { children: React.ReactNode; classNa
 }
 
 export function MarkdownPostMortem({ content }: MarkdownPostMortemProps) {
+  // Local state for interactive checklist items: index -> boolean
+  const [checkedItems, setCheckedItems] = useState<Record<string, boolean>>({});
+
+  const toggleCheck = (id: string, initialChecked: boolean) => {
+    setCheckedItems((prev) => ({
+      ...prev,
+      [id]: prev[id] !== undefined ? !prev[id] : !initialChecked,
+    }));
+  };
+
   if (!content) {
     return (
-      <div className="p-8 text-center text-gray-500 italic">
-        No post-mortem report synthesized yet. Click &quot;Re-Diagnose with AI&quot; to generate an analysis.
+      <div className="p-8 text-center text-muted-foreground italic text-xs">
+        No post-mortem report synthesized yet. Click &quot;Re-Diagnose with AI&quot; to generate an automated root-cause analysis.
       </div>
     );
   }
 
+  let itemCounter = 0;
+
   return (
-    <div className="prose prose-invert max-w-none text-gray-200 space-y-4 text-sm leading-relaxed">
+    <div className="prose dark:prose-invert max-w-none text-foreground/90 space-y-4 text-xs sm:text-sm leading-relaxed">
       <ReactMarkdown
         components={{
           h1: ({ children }) => (
-            <h1 className="text-xl sm:text-2xl font-extrabold tracking-tight text-white pb-3 border-b border-gray-800 flex items-center gap-2">
+            <h1 className="text-lg sm:text-xl font-extrabold tracking-tight text-foreground pb-2.5 border-b border-border/80 flex items-center gap-2">
               {children}
             </h1>
           ),
           h2: ({ children }) => (
-            <h2 className="text-base sm:text-lg font-bold text-blue-400 mt-6 mb-2 flex items-center gap-2 border-l-2 border-blue-500 pl-3">
+            <h2 className="text-sm sm:text-base font-bold text-primary mt-5 mb-2 flex items-center gap-2 border-l-2 border-primary pl-2.5">
               {children}
             </h2>
           ),
           h3: ({ children }) => (
-            <h3 className="text-sm font-semibold text-gray-200 mt-4 mb-2">
+            <h3 className="text-xs sm:text-sm font-semibold text-foreground mt-3.5 mb-1.5">
               {children}
             </h3>
           ),
           p: ({ children }) => (
-            <div className="text-gray-300 leading-relaxed my-2">{children}</div>
+            <div className="text-foreground/80 leading-relaxed my-2">{children}</div>
           ),
+          ul: ({ children }) => (
+            <ul className="space-y-1.5 my-2.5 pl-1 list-none">{children}</ul>
+          ),
+          ol: ({ children }) => (
+            <ol className="space-y-1.5 my-2.5 pl-4 list-decimal text-muted-foreground">{children}</ol>
+          ),
+          li: ({ children }) => {
+            const rawText = String(children);
+            const isTodoUnchecked = rawText.startsWith('[ ] ');
+            const isTodoChecked = rawText.startsWith('[x] ') || rawText.startsWith('[X] ');
+
+            if (isTodoUnchecked || isTodoChecked) {
+              const currentId = `check-${itemCounter++}`;
+              const isChecked =
+                checkedItems[currentId] !== undefined
+                  ? checkedItems[currentId]
+                  : isTodoChecked;
+
+              const cleanLabel = rawText.slice(4);
+
+              return (
+                <li className="flex items-start gap-2.5 py-1 text-xs sm:text-sm">
+                  <div className="pt-0.5">
+                    <Checkbox
+                      checked={isChecked}
+                      onCheckedChange={() => toggleCheck(currentId, isTodoChecked)}
+                      id={currentId}
+                    />
+                  </div>
+                  <label
+                    htmlFor={currentId}
+                    className={cn(
+                      'cursor-pointer select-none transition-colors',
+                      isChecked
+                        ? 'line-through text-muted-foreground'
+                        : 'text-foreground font-medium',
+                    )}
+                  >
+                    {cleanLabel}
+                  </label>
+                </li>
+              );
+            }
+
+            return (
+              <li className="flex items-start gap-2 text-foreground/80 text-xs sm:text-sm">
+                <span className="w-1.5 h-1.5 rounded-full bg-primary/60 shrink-0 mt-2" />
+                <span className="flex-1">{children}</span>
+              </li>
+            );
+          },
           pre: ({ children }) => <>{children}</>,
           code: ({ className, children, ...props }: any) => {
             const isMultiLine = String(children).includes('\n');
@@ -95,7 +181,7 @@ export function MarkdownPostMortem({ content }: MarkdownPostMortemProps) {
 
             return (
               <code
-                className="rounded bg-gray-900/80 px-1.5 py-0.5 font-mono text-xs text-blue-300 border border-gray-800"
+                className="rounded bg-secondary/80 px-1.5 py-0.5 font-mono text-[11px] text-primary border border-border/80"
                 {...props}
               >
                 {children}
@@ -103,12 +189,13 @@ export function MarkdownPostMortem({ content }: MarkdownPostMortemProps) {
             );
           },
           blockquote: ({ children }) => (
-            <blockquote className="border-l-4 border-amber-500 bg-amber-500/10 p-3 rounded-r-lg my-3 text-amber-200 text-xs">
-              {children}
-            </blockquote>
+            <div className="border-l-4 border-amber-500 bg-amber-500/10 dark:bg-amber-500/[0.08] p-3 rounded-r-lg my-3 text-amber-900 dark:text-amber-200 text-xs leading-relaxed flex items-start gap-2.5">
+              <AlertTriangle className="h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+              <div>{children}</div>
+            </div>
           ),
           strong: ({ children }) => (
-            <strong className="font-semibold text-white">{children}</strong>
+            <strong className="font-semibold text-foreground">{children}</strong>
           ),
         }}
       >

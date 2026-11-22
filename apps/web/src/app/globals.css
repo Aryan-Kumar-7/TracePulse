@@ -3,32 +3,136 @@
 @tailwind utilities;
 
 :root {
-  --background: #090d16;
-  --foreground: #f3f4f6;
+  /* High-contrast, clean, luminous Light Theme */
+  --background: 210 40% 98%;       /* #f8fafc crisp light canvas */
+  --foreground: 222 47% 11%;       /* #0f172a deep slate text */
+
+  --card: 0 0% 100%;               /* #ffffff pure white cards */
+  --card-foreground: 222 47% 11%;
+
+  --popover: 0 0% 100%;
+  --popover-foreground: 222 47% 11%;
+
+  --primary: 221 83% 53%;          /* #2563eb vibrant royal blue */
+  --primary-foreground: 210 40% 98%;
+
+  --secondary: 210 40% 95%;        /* #f1f5f9 subtle slate */
+  --secondary-foreground: 222 47% 11%;
+
+  --muted: 214 32% 91%;            /* #e2e8f0 */
+  --muted-foreground: 215 16% 47%; /* #64748b secondary text */
+
+  --accent: 210 40% 93%;
+  --accent-foreground: 222 47% 11%;
+
+  --destructive: 347 77% 50%;      /* #e11d48 crimson */
+  --destructive-foreground: 210 40% 98%;
+
+  --border: 214 32% 88%;           /* #cbd5e1 crisp border */
+  --input: 214 32% 88%;
+  --ring: 221 83% 53%;
+
+  --radius: 0.75rem;
+
+  /* Telemetry chromatic tokens */
+  --status-healthy: 160 84% 39%;
+  --status-warning: 38 92% 50%;
+  --status-critical: 347 87% 55%;
+  --status-ai: 270 95% 65%;
 }
 
-body {
-  color: var(--foreground);
-  background: var(--background);
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif;
-  overflow-x: hidden;
+.dark {
+  /* Refined deep obsidian dark theme */
+  --background: 224 25% 6%;        /* #090d16 */
+  --foreground: 210 20% 98%;       /* #f8fafc */
+
+  --card: 224 20% 9%;              /* #101524 */
+  --card-foreground: 210 20% 98%;
+
+  --popover: 224 22% 11%;          /* #131a2c */
+  --popover-foreground: 210 20% 98%;
+
+  --primary: 217 91% 60%;          /* #3b82f6 */
+  --primary-foreground: 210 40% 98%;
+
+  --secondary: 224 16% 14%;        /* #192033 */
+  --secondary-foreground: 210 20% 90%;
+
+  --muted: 224 15% 18%;            /* #222b42 */
+  --muted-foreground: 217 14% 65%; /* #93a0b8 */
+
+  --accent: 224 16% 16%;
+  --accent-foreground: 210 20% 98%;
+
+  --destructive: 347 87% 55%;      /* #f43f5e */
+  --destructive-foreground: 210 40% 98%;
+
+  --border: 224 16% 16%;           /* #1d253b */
+  --input: 224 16% 16%;
+  --ring: 217 91% 60%;
 }
 
-/* Custom telemetry scrollbar */
+@layer base {
+  * {
+    @apply border-border;
+  }
+  html, body {
+    font-family: -apple-system, BlinkMacSystemFont, "Inter", "Geist Sans", "Segoe UI", Roboto, sans-serif;
+  }
+  body {
+    @apply bg-background text-foreground antialiased selection:bg-primary/20 selection:text-primary;
+    font-feature-settings: 'rlig' 1, 'calt' 1, 'cv02' 1, 'cv03' 1, 'cv04' 1;
+    overflow-x: hidden;
+  }
+}
+
+code, kbd, pre, samp, .font-mono {
+  font-family: "JetBrains Mono", "Geist Mono", "SF Mono", Menlo, Monaco, Consolas, monospace !important;
+}
+
+/* Tabular figures for numbers, timers, and percentiles to eliminate re-render jitter */
+.tabular-nums,
+[data-tabular-nums] {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Specular border and shadow styling */
+.specular-card {
+  position: relative;
+  background: hsl(var(--card));
+  border: 1px solid hsl(var(--border));
+  box-shadow: 0 1px 3px 0 rgba(0, 0, 0, 0.04), 0 1px 2px -1px rgba(0, 0, 0, 0.04);
+}
+
+.dark .specular-card {
+  box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.08), 0 4px 20px -2px rgba(0, 0, 0, 0.5);
+}
+
+.specular-card-subtle {
+  position: relative;
+  border: 1px solid hsl(var(--border));
+  box-shadow: 0 1px 2px 0 rgba(0, 0, 0, 0.03);
+}
+
+.dark .specular-card-subtle {
+  box-shadow: inset 0 1px 0 0 rgba(255, 255, 255, 0.05);
+}
+
+/* Sleek telemetry scrollbars */
 ::-webkit-scrollbar {
   width: 6px;
   height: 6px;
 }
 
 ::-webkit-scrollbar-track {
-  background: #0b0f19;
+  background: hsl(var(--background));
 }
 
 ::-webkit-scrollbar-thumb {
-  background: #1e293b;
-  border-radius: 3px;
+  background: hsl(var(--muted));
+  border-radius: 9999px;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: #334155;
+  background: hsl(var(--muted-foreground) / 0.5);
 }

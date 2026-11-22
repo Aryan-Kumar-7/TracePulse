@@ -6,10 +6,12 @@ export function cn(...inputs: ClassValue[]) {
 }
 
 export function formatMs(ms: number | undefined | null): string {
-  if (ms === undefined || ms === null || isNaN(ms)) return '0.0ms';
-  if (ms < 1) return `${(ms * 1000).toFixed(0)}µs`;
-  if (ms < 1000) return `${ms.toFixed(1)}ms`;
-  return `${(ms / 1000).toFixed(2)}s`;
+  if (ms === undefined || ms === null || isNaN(ms)) return '0 ms';
+  if (ms === 0) return '0 ms';
+  if (ms < 0.001) return '< 1 µs';
+  if (ms < 1) return `${(ms * 1000).toFixed(0)} µs`;
+  if (ms < 1000) return `${ms.toFixed(1)} ms`;
+  return `${(ms / 1000).toFixed(2)} s`;
 }
 
 export function formatPercent(p: number | undefined | null): string {

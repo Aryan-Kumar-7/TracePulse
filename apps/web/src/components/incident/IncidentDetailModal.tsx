@@ -62,12 +62,12 @@ export function IncidentDetailModal({
       maxWidth="4xl"
       title={
         <div className="flex items-center gap-3">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-rose-600/20 border border-rose-500/30 text-rose-400">
+          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-destructive/20 border border-destructive/30 text-destructive">
             <AlertTriangle className="h-5 w-5" />
           </div>
           <div>
             <div className="flex items-center gap-2">
-              <span className="text-lg font-bold text-white tracking-tight">
+              <span className="text-base sm:text-lg font-bold text-foreground tracking-tight">
                 {incident.serviceName} Incident Report
               </span>
               <SeverityBadge
@@ -81,68 +81,68 @@ export function IncidentDetailModal({
               />
               <IncidentStatusBadge status={incident.status} />
             </div>
-            <p className="text-xs text-gray-400 mt-0.5 font-mono">
+            <p className="text-xs text-muted-foreground mt-0.5 font-mono">
               ID: {incident.id}
             </p>
           </div>
         </div>
       }
     >
-      <div className="space-y-6">
+      <div className="space-y-5">
         {/* Metric Highlights Banner */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 p-4 rounded-xl bg-gray-900/60 border border-gray-800">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 p-3.5 rounded-xl bg-secondary/60 border border-border font-sans text-xs">
           <div>
-            <div className="text-[10px] uppercase font-semibold text-gray-500">
+            <div className="text-[10px] uppercase font-semibold text-muted-foreground">
               Error Rate Spike
             </div>
-            <div className="text-base font-mono font-bold text-rose-400 mt-0.5">
+            <div className="text-base font-bold text-destructive mt-0.5 tabular-nums">
               {formatPercent(incident.errorRate)}
             </div>
           </div>
           <div>
-            <div className="text-[10px] uppercase font-semibold text-gray-500">
+            <div className="text-[10px] uppercase font-semibold text-muted-foreground">
               P99 Tail Latency
             </div>
-            <div className="text-base font-mono font-bold text-amber-400 mt-0.5">
+            <div className="text-base font-bold text-amber-400 mt-0.5 tabular-nums">
               {formatMs(incident.p99LatencyMs)}
             </div>
           </div>
           <div>
-            <div className="text-[10px] uppercase font-semibold text-gray-500">
+            <div className="text-[10px] uppercase font-semibold text-muted-foreground">
               First Detected
             </div>
-            <div className="text-xs text-gray-300 mt-1">
-              {timeAgo(incident.createdAt)} ({formatDateTime(incident.createdAt)})
+            <div className="text-xs text-foreground/80 mt-1">
+              {timeAgo(incident.createdAt)}
             </div>
           </div>
           <div>
-            <div className="text-[10px] uppercase font-semibold text-gray-500">
+            <div className="text-[10px] uppercase font-semibold text-muted-foreground">
               Target Project
             </div>
-            <div className="text-xs text-blue-400 font-medium mt-1">
+            <div className="text-xs text-primary font-medium mt-1">
               {incident.project?.name || 'TracePulse Core'}
             </div>
           </div>
         </div>
 
         {/* Action Header: Re-Diagnose & Open Trace */}
-        <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-gray-800">
-          <div className="flex items-center gap-2 text-xs text-gray-400">
-            <Bot className="h-4 w-4 text-purple-400" />
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-border/80">
+          <div className="flex items-center gap-2 text-xs text-muted-foreground font-sans">
+            <Bot className="h-4 w-4 text-telemetry-purple" />
             <span>Automated AI Synthesis (Gemini / Heuristic Engine)</span>
           </div>
 
           <div className="flex items-center gap-2">
             {incident.traceId && onViewTrace && (
               <Button
-                variant="secondary"
+                variant="outline"
                 size="sm"
                 onClick={() => {
                   onClose();
                   onViewTrace(incident.traceId!);
                 }}
-                leftIcon={<Layers className="h-3.5 w-3.5 text-blue-400" />}
-                rightIcon={<ArrowUpRight className="h-3.5 w-3.5 text-gray-400" />}
+                leftIcon={<Layers className="h-3.5 w-3.5 text-primary" />}
+                rightIcon={<ArrowUpRight className="h-3.5 w-3.5 text-muted-foreground" />}
               >
                 Inspect Failing Trace
               </Button>
@@ -161,13 +161,13 @@ export function IncidentDetailModal({
         </div>
 
         {errorMsg && (
-          <div className="p-3 rounded-lg bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs">
+          <div className="p-3 rounded-lg bg-destructive/10 border border-destructive/30 text-destructive text-xs">
             {errorMsg}
           </div>
         )}
 
         {/* AI Markdown Report Content */}
-        <div className="rounded-xl border border-gray-800/80 bg-[#090d16]/70 p-6 min-h-[300px]">
+        <div className="rounded-xl border border-border bg-background/60 p-5 min-h-[300px]">
           <MarkdownPostMortem content={incident.rootCauseMarkdown || ''} />
         </div>
       </div>

@@ -10,7 +10,7 @@ export interface ModalProps {
   title?: React.ReactNode;
   subtitle?: React.ReactNode;
   children: React.ReactNode;
-  maxWidth?: 'sm' | 'md' | 'lg' | 'xl' | '2xl' | '4xl' | '5xl';
+  maxWidth?: 'sm' | 'md' | 'lg' | 'xl' | '2xl' | '3xl' | '4xl' | '5xl';
 }
 
 export function Modal({
@@ -19,7 +19,7 @@ export function Modal({
   title,
   subtitle,
   children,
-  maxWidth = '3xl' as any,
+  maxWidth = '3xl',
 }: ModalProps) {
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -27,59 +27,66 @@ export function Modal({
         onClose();
       }
     };
+    if (isOpen) {
+      document.body.style.overflow = 'hidden';
+    }
     window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    return () => {
+      document.body.style.overflow = '';
+      window.removeEventListener('keydown', handleKeyDown);
+    };
   }, [isOpen, onClose]);
 
   if (!isOpen) return null;
 
-  const maxWidthClass = {
-    sm: 'max-w-md',
-    md: 'max-w-lg',
-    lg: 'max-w-2xl',
-    xl: 'max-w-3xl',
-    '2xl': 'max-w-4xl',
-    '3xl': 'max-w-4xl',
-    '4xl': 'max-w-5xl',
-    '5xl': 'max-w-6xl',
-  }[maxWidth] || 'max-w-4xl';
+  const maxWidthClass =
+    {
+      sm: 'max-w-md',
+      md: 'max-w-lg',
+      lg: 'max-w-2xl',
+      xl: 'max-w-3xl',
+      '2xl': 'max-w-4xl',
+      '3xl': 'max-w-4xl',
+      '4xl': 'max-w-5xl',
+      '5xl': 'max-w-6xl',
+    }[maxWidth] || 'max-w-4xl';
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 overflow-y-auto">
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 overflow-y-auto animate-in fade-in-0 duration-150">
       {/* Backdrop */}
       <div
-        className="fixed inset-0 bg-black/80 backdrop-blur-sm transition-opacity"
+        className="fixed inset-0 bg-black/80 backdrop-blur-md transition-opacity"
         onClick={onClose}
       />
 
       {/* Dialog Window */}
       <div
         className={cn(
-          'relative w-full rounded-2xl border border-gray-800 bg-[#0c1222] shadow-2xl shadow-blue-500/10 text-gray-200 z-10 flex flex-col max-h-[90vh] overflow-hidden',
+          'relative w-full rounded-2xl border border-border bg-card shadow-2xl text-foreground z-10 flex flex-col max-h-[90vh] overflow-hidden specular-card animate-in zoom-in-95 duration-150',
           maxWidthClass,
         )}
       >
         {/* Header */}
         {(title || subtitle) && (
-          <div className="flex items-start justify-between border-b border-gray-800/80 px-6 py-4 bg-[#0f172a]/70">
+          <div className="flex items-start justify-between border-b border-border/80 px-6 py-4 bg-muted/20">
             <div>
               {typeof title === 'string' ? (
-                <h3 className="text-lg font-semibold text-white tracking-tight">
+                <h3 className="text-base font-semibold text-foreground tracking-tight">
                   {title}
                 </h3>
               ) : (
                 title
               )}
               {subtitle && (
-                <p className="text-xs text-gray-400 mt-0.5">{subtitle}</p>
+                <p className="text-xs text-muted-foreground mt-0.5">{subtitle}</p>
               )}
             </div>
             <button
               onClick={onClose}
-              className="rounded-lg p-1.5 text-gray-400 hover:text-white hover:bg-gray-800 transition-colors"
+              className="rounded-lg p-1.5 text-muted-foreground hover:text-foreground hover:bg-accent transition-colors"
               aria-label="Close modal"
             >
-              <X className="h-5 w-5" />
+              <X className="h-4 w-4" />
             </button>
           </div>
         )}

@@ -1,16 +1,27 @@
-import React from 'react';
+'use client';
+
+import React, { useState } from 'react';
 import {
   AlertCircle,
   ArrowUpRight,
+  Check,
   CheckCircle2,
   Clock,
+  Code,
+  Copy,
+  Flame,
   Gauge,
   Layers,
+  Radio,
+  Server,
+  Terminal,
   Zap,
 } from 'lucide-react';
 import type { ServiceMetrics } from '@/lib/types';
 import { formatMs, formatPercent, cn } from '@/lib/utils';
 import { Badge } from '@/components/ui/Badge';
+import { Button } from '@/components/ui/Button';
+import { Card } from '@/components/ui/card';
 
 export interface ServiceHealthCardsProps {
   services: ServiceMetrics[];
@@ -21,25 +32,119 @@ export function ServiceHealthCards({
   services,
   onSelectTrace,
 }: ServiceHealthCardsProps) {
+  const [activeTab, setActiveTab] = useState<'chaos' | 'normal' | 'curl'>('chaos');
+  const [copied, setCopied] = useState(false);
+
+  const snippets = {
+    chaos: 'pnpm simulate:chaos --duration 15 --rps 8',
+    normal: 'pnpm simulate --duration 15 --rps 8',
+    curl: 'curl -s -X POST http://localhost:4000/v1/traces -H "Content-Type: application/json"',
+  };
+
+  const copyCommand = (cmd: string) => {
+    navigator.clipboard.writeText(cmd);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 2000);
+  };
+
   if (!services || services.length === 0) {
     return (
-      <div className="rounded-2xl border border-gray-800/80 bg-[#0f172a]/40 p-8 text-center">
-        <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-gray-800/60 text-gray-400 mb-3">
-          <Layers className="h-6 w-6 text-gray-400" />
+      <Card className="p-6 sm:p-8 specular-card">
+        <div className="max-w-2xl mx-auto text-center space-y-4">
+          <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-xl bg-primary/10 border border-primary/20 text-primary">
+            <Radio className="h-5 w-5 animate-pulse" />
+          </div>
+
+          <div>
+            <h4 className="text-base font-bold text-foreground tracking-tight">
+              Awaiting Telemetry Ingestion
+            </h4>
+            <p className="text-xs text-muted-foreground mt-1 leading-relaxed">
+              TracePulse Fastify receiver is listening for OpenTelemetry spans on port 4000. Send spans from your services or trigger mock traffic below.
+            </p>
+          </div>
+
+          {/* Quickstart Command Tabs */}
+          <div className="rounded-xl border border-border bg-secondary/50 p-3 text-left space-y-2.5">
+            <div className="flex items-center justify-between border-b border-border/80 pb-2">
+              <div className="flex items-center gap-1.5 text-xs">
+                <button
+                  onClick={() => setActiveTab('chaos')}
+                  className={cn(
+                    'px-2.5 py-1 rounded-md font-medium text-xs transition-colors',
+                    activeTab === 'chaos'
+                      ? 'bg-card text-foreground shadow-xs border border-border'
+                      : 'text-muted-foreground hover:text-foreground',
+                  )}
+                >
+                  Chaos Simulation
+                </button>
+                <button
+                  onClick={() => setActiveTab('normal')}
+                  className={cn(
+                    'px-2.5 py-1 rounded-md font-medium text-xs transition-colors',
+                    activeTab === 'normal'
+                      ? 'bg-card text-foreground shadow-xs border border-border'
+                      : 'text-muted-foreground hover:text-foreground',
+                  )}
+                >
+                  Normal Traffic
+                </button>
+                <button
+                  onClick={() => setActiveTab('curl')}
+                  className={cn(
+                    'px-2.5 py-1 rounded-md font-medium text-xs transition-colors',
+                    activeTab === 'curl'
+                      ? 'bg-card text-foreground shadow-xs border border-border'
+                      : 'text-muted-foreground hover:text-foreground',
+                  )}
+                >
+                  OTLP Endpoint
+                </button>
+              </div>
+
+              <span className="text-[10px] font-mono text-muted-foreground hidden sm:inline">
+                Terminal
+              </span>
+            </div>
+
+            <div className="flex items-center justify-between gap-3 p-2.5 rounded-lg bg-card border border-border/80 font-mono text-xs">
+              <code className="text-primary truncate select-all">
+                {snippets[activeTab]}
+              </code>
+              <Button
+                variant="outline"
+                size="xs"
+                onClick={() => copyCommand(snippets[activeTab])}
+                className="shrink-0 h-6 px-2 text-[11px]"
+                leftIcon={
+                  copied ? (
+                    <Check className="h-3 w-3 text-emerald-500" />
+                  ) : (
+                    <Copy className="h-3 w-3" />
+                  )
+                }
+              >
+                {copied ? 'Copied' : 'Copy'}
+              </Button>
+            </div>
+
+            <p className="text-[11px] text-muted-foreground leading-relaxed">
+              {activeTab === 'chaos' &&
+                'Generates high-concurrency requests with cascading DB connection pool timeouts and 5xx errors to evaluate real-time incident diagnosis.'}
+              {activeTab === 'normal' &&
+                'Generates healthy multi-service distributed traces across Gateway, Auth, Order, Payment, and Database spans.'}
+              {activeTab === 'curl' &&
+                'TracePulse ingests standard W3C TraceContext and OpenTelemetry HTTP/JSON on port 4000.'}
+            </p>
+          </div>
         </div>
-        <h4 className="text-sm font-semibold text-white">No Telemetry Stream Detected</h4>
-        <p className="text-xs text-gray-400 mt-1 max-w-md mx-auto">
-          No service spans recorded in ClickHouse over the last moving window. Run the traffic simulator to feed real-time distributed spans.
-        </p>
-        <code className="inline-block mt-3 px-3 py-1 rounded bg-black/40 border border-gray-800 text-xs font-mono text-blue-400">
-          pnpm simulate:chaos --duration 10 --rps 8
-        </code>
-      </div>
+      </Card>
     );
   }
 
   return (
-    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+    <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-4">
       {services.map((svc) => {
         const name = svc.service_name || svc.serviceName;
         const total = svc.total_spans ?? svc.totalSpans ?? 0;
@@ -57,127 +162,131 @@ export function ServiceHealthCards({
         const hasAnomaly = isErrorBreached || isLatencyBreached;
 
         return (
-          <div
+          <Card
             key={name}
             className={cn(
-              'group relative rounded-2xl border bg-[#0f172a]/60 p-5 backdrop-blur-sm transition-all duration-200 hover:shadow-xl',
+              'group relative p-5 transition-all duration-150 hover:shadow-md specular-card flex flex-col justify-between',
               hasAnomaly
-                ? 'border-rose-500/40 hover:border-rose-500/60 bg-rose-500/[0.03]'
-                : 'border-gray-800/80 hover:border-gray-700/80',
+                ? 'border-destructive/40 bg-destructive/[0.02]'
+                : 'border-border hover:border-slate-300 dark:hover:border-white/[0.14]',
             )}
           >
-            {/* Header: Service Name & Status Badge */}
-            <div className="flex items-start justify-between gap-2 mb-3">
-              <div>
-                <h4 className="text-base font-bold text-white tracking-tight flex items-center gap-2">
-                  <span className="truncate">{name}</span>
-                </h4>
-                <div className="text-[11px] text-gray-400 mt-0.5 flex items-center gap-1.5">
-                  <Gauge className="h-3 w-3 text-blue-400" />
-                  <span>{throughput} spans/min</span>
-                  <span className="text-gray-600">•</span>
-                  <span>{total.toLocaleString()} total</span>
+            <div>
+              {/* Header: Service Name & Status Badge */}
+              <div className="flex items-start justify-between gap-2 mb-3">
+                <div className="min-w-0">
+                  <h4 className="text-sm sm:text-base font-bold text-foreground tracking-tight flex items-center gap-1.5 truncate">
+                    <Server className="h-3.5 w-3.5 text-primary shrink-0" />
+                    <span className="truncate">{name}</span>
+                  </h4>
+                  <div className="text-[11px] text-muted-foreground mt-0.5 flex items-center gap-1.5 font-sans">
+                    <span className="tabular-nums font-medium text-foreground/80">{throughput} RPM</span>
+                    <span className="text-border">•</span>
+                    <span className="tabular-nums">{total.toLocaleString()} spans</span>
+                  </div>
                 </div>
-              </div>
 
-              {hasAnomaly ? (
-                <Badge variant="danger" size="xs" pulse>
-                  BREACH
-                </Badge>
-              ) : (
-                <Badge variant="success" size="xs">
-                  HEALTHY
-                </Badge>
-              )}
-            </div>
-
-            {/* Error Rate Bar */}
-            <div className="mt-3">
-              <div className="flex justify-between text-xs mb-1">
-                <span className="text-gray-400 font-medium">Error Rate</span>
-                <span
-                  className={cn(
-                    'font-mono font-semibold',
-                    isErrorBreached ? 'text-rose-400' : 'text-emerald-400',
-                  )}
-                >
-                  {formatPercent(errorRate)}
-                  {errors > 0 && ` (${errors} err)`}
-                </span>
-              </div>
-              <div className="h-1.5 w-full bg-gray-800 rounded-full overflow-hidden">
-                <div
-                  className={cn(
-                    'h-full rounded-full transition-all duration-500',
-                    isErrorBreached
-                      ? 'bg-rose-500'
-                      : errorRate > 0
-                        ? 'bg-amber-400'
-                        : 'bg-emerald-500',
-                  )}
-                  style={{ width: `${Math.min(Math.max(errorRate, 0), 100)}%` }}
-                />
-              </div>
-            </div>
-
-            {/* Latency Percentiles */}
-            <div className="mt-4 pt-3 border-t border-gray-800/80 grid grid-cols-3 gap-2 text-center">
-              <div className="rounded-lg bg-gray-900/60 p-2 border border-gray-800/50">
-                <div className="text-[10px] uppercase font-semibold text-gray-500">
-                  P50
-                </div>
-                <div className="text-xs font-mono font-bold text-gray-200 mt-0.5">
-                  {formatMs(p50)}
-                </div>
-              </div>
-
-              <div className="rounded-lg bg-gray-900/60 p-2 border border-gray-800/50">
-                <div className="text-[10px] uppercase font-semibold text-gray-500">
-                  P95
-                </div>
-                <div className="text-xs font-mono font-bold text-gray-200 mt-0.5">
-                  {formatMs(p95)}
-                </div>
-              </div>
-
-              <div
-                className={cn(
-                  'rounded-lg p-2 border',
-                  isLatencyBreached
-                    ? 'bg-rose-500/10 border-rose-500/30'
-                    : 'bg-gray-900/60 border-gray-800/50',
+                {hasAnomaly ? (
+                  <Badge variant="danger" size="xs" pulse className="shrink-0">
+                    BREACH
+                  </Badge>
+                ) : (
+                  <Badge variant="success" size="xs" className="shrink-0">
+                    HEALTHY
+                  </Badge>
                 )}
-              >
-                <div
-                  className={cn(
-                    'text-[10px] uppercase font-semibold',
-                    isLatencyBreached ? 'text-rose-400' : 'text-gray-500',
-                  )}
-                >
-                  P99
+              </div>
+
+              {/* Error Rate Bar */}
+              <div className="mt-3 space-y-1">
+                <div className="flex justify-between text-xs font-sans">
+                  <span className="text-muted-foreground text-[11px]">Error Rate</span>
+                  <span
+                    className={cn(
+                      'font-semibold text-xs tabular-nums',
+                      isErrorBreached ? 'text-destructive font-bold' : 'text-emerald-600 dark:text-emerald-400',
+                    )}
+                  >
+                    {formatPercent(errorRate)}
+                    {errors > 0 && ` (${errors} err)`}
+                  </span>
                 </div>
+                <div className="h-1.5 w-full bg-secondary rounded-full overflow-hidden border border-border/40">
+                  <div
+                    className={cn(
+                      'h-full rounded-full transition-all duration-500',
+                      isErrorBreached
+                        ? 'bg-destructive'
+                        : errorRate > 0
+                          ? 'bg-amber-400'
+                          : 'bg-emerald-500',
+                    )}
+                    style={{ width: `${Math.min(Math.max(errorRate, 0), 100)}%` }}
+                  />
+                </div>
+              </div>
+
+              {/* Latency Quantiles Grid */}
+              <div className="mt-4 pt-3 border-t border-border/60 grid grid-cols-3 gap-2 text-center font-sans">
+                <div className="rounded-lg bg-secondary/60 p-2 border border-border/60">
+                  <div className="text-[10px] uppercase font-semibold text-muted-foreground">
+                    P50
+                  </div>
+                  <div className="text-xs font-bold text-foreground mt-0.5 tabular-nums">
+                    {formatMs(p50)}
+                  </div>
+                </div>
+
+                <div className="rounded-lg bg-secondary/60 p-2 border border-border/60">
+                  <div className="text-[10px] uppercase font-semibold text-muted-foreground">
+                    P95
+                  </div>
+                  <div className="text-xs font-bold text-foreground mt-0.5 tabular-nums">
+                    {formatMs(p95)}
+                  </div>
+                </div>
+
                 <div
                   className={cn(
-                    'text-xs font-mono font-bold mt-0.5',
-                    isLatencyBreached ? 'text-rose-400' : 'text-gray-200',
+                    'rounded-lg p-2 border',
+                    isLatencyBreached
+                      ? 'bg-destructive/10 border-destructive/30'
+                      : 'bg-secondary/60 border-border/60',
                   )}
                 >
-                  {formatMs(p99)}
+                  <div
+                    className={cn(
+                      'text-[10px] uppercase font-semibold',
+                      isLatencyBreached ? 'text-destructive' : 'text-muted-foreground',
+                    )}
+                  >
+                    P99
+                  </div>
+                  <div
+                    className={cn(
+                      'text-xs font-bold mt-0.5 tabular-nums',
+                      isLatencyBreached ? 'text-destructive' : 'text-foreground',
+                    )}
+                  >
+                    {formatMs(p99)}
+                  </div>
                 </div>
               </div>
             </div>
 
             {/* Sample Trace Explorer Action */}
             {sampleTrace && onSelectTrace && (
-              <button
+              <Button
+                variant="outline"
+                size="xs"
                 onClick={() => onSelectTrace(sampleTrace)}
-                className="mt-3.5 w-full flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-lg bg-gray-900/80 hover:bg-blue-600/20 border border-gray-800 hover:border-blue-500/30 text-xs font-medium text-gray-300 hover:text-blue-300 transition-all group-hover:border-gray-700"
+                className="mt-3.5 w-full h-7 text-xs font-mono"
+                rightIcon={<ArrowUpRight className="h-3 w-3 text-muted-foreground" />}
               >
-                <span>Inspect Trace</span>
-                <ArrowUpRight className="h-3.5 w-3.5" />
-              </button>
+                Inspect Sample Trace
+              </Button>
             )}
-          </div>
+          </Card>
         );
       })}
     </div>

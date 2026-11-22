@@ -27,8 +27,14 @@ export function Drawer({
         onClose();
       }
     };
+    if (isOpen) {
+      document.body.style.overflow = 'hidden';
+    }
     window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
+    return () => {
+      document.body.style.overflow = '';
+      window.removeEventListener('keydown', handleKeyDown);
+    };
   }, [isOpen, onClose]);
 
   if (!isOpen) return null;
@@ -44,37 +50,37 @@ export function Drawer({
     <div className="fixed inset-0 z-50 overflow-hidden">
       {/* Backdrop */}
       <div
-        className="fixed inset-0 bg-black/60 backdrop-blur-sm transition-opacity"
+        className="fixed inset-0 bg-black/75 backdrop-blur-sm transition-opacity animate-in fade-in-0 duration-200"
         onClick={onClose}
       />
 
       <div className="fixed inset-y-0 right-0 flex max-w-full pl-10 pointer-events-none">
         <div
           className={cn(
-            'pointer-events-auto w-screen border-l border-gray-800 bg-[#0c1222] shadow-2xl flex flex-col text-gray-200 animate-in slide-in-from-right duration-200',
+            'pointer-events-auto w-screen border-l border-border bg-card shadow-2xl flex flex-col text-foreground animate-in slide-in-from-right duration-200 ease-out specular-card-subtle',
             widthClass,
           )}
         >
           {/* Header */}
-          <div className="flex items-start justify-between border-b border-gray-800 px-6 py-4 bg-[#0f172a]/70">
+          <div className="flex items-start justify-between border-b border-border/80 px-6 py-4 bg-muted/20">
             <div>
               {typeof title === 'string' ? (
-                <h3 className="text-base font-semibold text-white tracking-tight">
+                <h3 className="text-base font-semibold text-foreground tracking-tight">
                   {title}
                 </h3>
               ) : (
                 title
               )}
               {subtitle && (
-                <p className="text-xs text-gray-400 mt-0.5">{subtitle}</p>
+                <p className="text-xs text-muted-foreground mt-0.5">{subtitle}</p>
               )}
             </div>
             <button
               onClick={onClose}
-              className="rounded-lg p-1.5 text-gray-400 hover:text-white hover:bg-gray-800 transition-colors"
+              className="rounded-lg p-1.5 text-muted-foreground hover:text-foreground hover:bg-accent transition-colors"
               aria-label="Close drawer"
             >
-              <X className="h-5 w-5" />
+              <X className="h-4 w-4" />
             </button>
           </div>
 

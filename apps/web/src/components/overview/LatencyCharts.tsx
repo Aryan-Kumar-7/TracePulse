@@ -4,6 +4,7 @@ import React from 'react';
 import type { ServiceMetrics } from '@/lib/types';
 import { formatMs, formatPercent, cn } from '@/lib/utils';
 import { BarChart3, TrendingUp } from 'lucide-react';
+import { Card } from '@/components/ui/card';
 
 export interface LatencyChartsProps {
   services: ServiceMetrics[];
@@ -21,26 +22,26 @@ export function LatencyCharts({ services }: LatencyChartsProps) {
   return (
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
       {/* Latency Percentiles Distribution Chart */}
-      <div className="rounded-2xl border border-gray-800/80 bg-[#0f172a]/60 p-6 backdrop-blur-sm">
+      <Card className="p-6 specular-card">
         <div className="flex items-center justify-between mb-4">
           <div>
-            <h3 className="text-sm font-bold text-white flex items-center gap-2">
-              <BarChart3 className="h-4 w-4 text-purple-400" />
+            <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
+              <BarChart3 className="h-4 w-4 text-telemetry-purple" />
               Latency Percentiles Comparison (P50 vs P95 vs P99)
             </h3>
-            <p className="text-xs text-gray-400 mt-0.5">
-              Microservice latency distribution across moving 5-minute window
+            <p className="text-xs text-muted-foreground mt-0.5">
+              Microservice latency distribution across moving window
             </p>
           </div>
-          <div className="flex items-center gap-3 text-[11px] font-medium">
-            <span className="flex items-center gap-1.5 text-blue-400">
-              <span className="h-2.5 w-2.5 rounded-sm bg-blue-500" /> P50
+          <div className="flex items-center gap-3 text-[11px] font-mono">
+            <span className="flex items-center gap-1.5 text-primary font-medium">
+              <span className="h-2 w-2 rounded-xs bg-primary" /> P50
             </span>
-            <span className="flex items-center gap-1.5 text-amber-400">
-              <span className="h-2.5 w-2.5 rounded-sm bg-amber-500" /> P95
+            <span className="flex items-center gap-1.5 text-amber-700 dark:text-amber-400 font-medium">
+              <span className="h-2 w-2 rounded-xs bg-amber-500" /> P95
             </span>
-            <span className="flex items-center gap-1.5 text-rose-400">
-              <span className="h-2.5 w-2.5 rounded-sm bg-rose-500" /> P99
+            <span className="flex items-center gap-1.5 text-destructive font-medium">
+              <span className="h-2 w-2 rounded-xs bg-destructive" /> P99
             </span>
           </div>
         </div>
@@ -59,32 +60,32 @@ export function LatencyCharts({ services }: LatencyChartsProps) {
             return (
               <div key={name} className="space-y-1.5">
                 <div className="flex justify-between items-baseline text-xs">
-                  <span className="font-semibold text-gray-200">{name}</span>
-                  <div className="flex items-center gap-2 font-mono text-[11px] text-gray-400">
-                    <span className="text-blue-300">{formatMs(p50)}</span>
-                    <span>/</span>
-                    <span className="text-amber-300">{formatMs(p95)}</span>
-                    <span>/</span>
-                    <span className="text-rose-400 font-bold">
+                  <span className="font-semibold text-foreground/90">{name}</span>
+                  <div className="flex items-center gap-2 font-mono text-[11px] text-muted-foreground tabular-nums">
+                    <span className="text-primary font-medium">{formatMs(p50)}</span>
+                    <span className="text-border">/</span>
+                    <span className="text-amber-700 dark:text-amber-400 font-medium">{formatMs(p95)}</span>
+                    <span className="text-border">/</span>
+                    <span className="text-destructive font-bold">
                       {formatMs(p99)}
                     </span>
                   </div>
                 </div>
 
-                <div className="relative h-4 w-full bg-gray-900/80 rounded-md overflow-hidden border border-gray-800 flex items-center">
+                <div className="relative h-3.5 w-full bg-secondary/80 rounded-md overflow-hidden border border-border/80 flex items-center">
                   {/* P99 bar (underneath, widest) */}
                   <div
-                    className="absolute left-0 top-0 bottom-0 bg-rose-500/50 rounded-r-md transition-all duration-500"
+                    className="absolute left-0 top-0 bottom-0 bg-destructive/60 rounded-r-md transition-all duration-500"
                     style={{ width: `${Math.max(p99Pct, 1)}%` }}
                   />
                   {/* P95 bar */}
                   <div
-                    className="absolute left-0 top-0 bottom-0 bg-amber-500/70 rounded-r-md transition-all duration-500"
+                    className="absolute left-0 top-0 bottom-0 bg-amber-500/75 rounded-r-md transition-all duration-500"
                     style={{ width: `${Math.max(p95Pct, 1)}%` }}
                   />
                   {/* P50 bar (front, shortest) */}
                   <div
-                    className="absolute left-0 top-0 bottom-0 bg-blue-500 rounded-r-md transition-all duration-500"
+                    className="absolute left-0 top-0 bottom-0 bg-primary rounded-r-md transition-all duration-500"
                     style={{ width: `${Math.max(p50Pct, 1)}%` }}
                   />
                 </div>
@@ -92,17 +93,17 @@ export function LatencyCharts({ services }: LatencyChartsProps) {
             );
           })}
         </div>
-      </div>
+      </Card>
 
       {/* Throughput & Error Rate Matrix */}
-      <div className="rounded-2xl border border-gray-800/80 bg-[#0f172a]/60 p-6 backdrop-blur-sm">
+      <Card className="p-6 specular-card">
         <div className="flex items-center justify-between mb-4">
           <div>
-            <h3 className="text-sm font-bold text-white flex items-center gap-2">
+            <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
               <TrendingUp className="h-4 w-4 text-emerald-400" />
-              Throughput & Error Intensity
+              Throughput &amp; Error Intensity
             </h3>
-            <p className="text-xs text-gray-400 mt-0.5">
+            <p className="text-xs text-muted-foreground mt-0.5">
               Service span volume correlated with error rate spikes
             </p>
           </div>
@@ -123,15 +124,15 @@ export function LatencyCharts({ services }: LatencyChartsProps) {
             return (
               <div key={name} className="space-y-1.5">
                 <div className="flex justify-between items-baseline text-xs">
-                  <span className="font-semibold text-gray-200">{name}</span>
-                  <div className="flex items-center gap-3 font-mono text-[11px]">
-                    <span className="text-gray-300">{total} spans</span>
+                  <span className="font-semibold text-foreground/90">{name}</span>
+                  <div className="flex items-center gap-2.5 font-mono text-[11px] tabular-nums">
+                    <span className="text-muted-foreground">{total} spans</span>
                     <span
                       className={cn(
-                        'px-1.5 py-0.2 rounded font-semibold',
+                        'px-1.5 py-0.5 rounded font-semibold border',
                         errorRate >= 5.0
-                          ? 'bg-rose-500/20 text-rose-300 border border-rose-500/30'
-                          : 'bg-emerald-500/10 text-emerald-300',
+                          ? 'bg-destructive/15 text-destructive border-destructive/30'
+                          : 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border-emerald-500/25',
                       )}
                     >
                       {formatPercent(errorRate)} err
@@ -139,13 +140,13 @@ export function LatencyCharts({ services }: LatencyChartsProps) {
                   </div>
                 </div>
 
-                <div className="relative h-4 w-full bg-gray-900/80 rounded-md overflow-hidden border border-gray-800 flex items-center">
+                <div className="relative h-3.5 w-full bg-secondary/80 rounded-md overflow-hidden border border-border/80 flex items-center">
                   <div
                     className={cn(
                       'h-full rounded-r-md transition-all duration-500',
                       errorRate >= 5.0
-                        ? 'bg-gradient-to-r from-blue-600 to-rose-500'
-                        : 'bg-gradient-to-r from-blue-600 to-indigo-500',
+                        ? 'bg-gradient-to-r from-primary to-destructive'
+                        : 'bg-gradient-to-r from-primary to-cyan-500',
                     )}
                     style={{ width: `${Math.max(spanPct, 2)}%` }}
                   />
@@ -154,7 +155,7 @@ export function LatencyCharts({ services }: LatencyChartsProps) {
             );
           })}
         </div>
-      </div>
+      </Card>
     </div>
   );
 }

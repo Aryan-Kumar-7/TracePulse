@@ -4,6 +4,7 @@ import React, { Suspense, useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { Navbar } from '@/components/layout/Navbar';
 import { IncidentList } from '@/components/incident/IncidentList';
+import { IncidentListSkeleton } from '@/components/layout/Skeletons';
 import { api } from '@/lib/api';
 import type { Incident } from '@/lib/types';
 
@@ -32,15 +33,27 @@ function IncidentsContent() {
     router.push(`/traces?id=${encodeURIComponent(traceId)}`);
   };
 
+  const openIncidentsCount = incidents.filter(
+    (i) => i.status === 'OPEN' || i.status === 'INVESTIGATING',
+  ).length;
+
   return (
-    <div className="flex min-h-screen flex-col bg-[#090d16] text-gray-200">
-      <Navbar activeTab="incidents" />
-      <main className="flex-1 p-6 md:p-8 max-w-7xl mx-auto w-full">
-        <IncidentList
-          incidents={incidents}
-          onRefresh={fetchIncidents}
-          onViewTrace={handleViewTrace}
-        />
+    <div className="flex min-h-screen flex-col bg-background text-foreground">
+      <Navbar
+        activeTab="incidents"
+        onRefresh={fetchIncidents}
+        openIncidentsCount={openIncidentsCount}
+      />
+      <main className="flex-1 p-5 sm:p-7 max-w-7xl mx-auto w-full">
+        {isLoading ? (
+          <IncidentListSkeleton />
+        ) : (
+          <IncidentList
+            incidents={incidents}
+            onRefresh={fetchIncidents}
+            onViewTrace={handleViewTrace}
+          />
+        )}
       </main>
     </div>
   );
@@ -50,8 +63,11 @@ export default function IncidentsPage() {
   return (
     <Suspense
       fallback={
-        <div className="min-h-screen flex items-center justify-center bg-[#090d16] text-gray-400 text-xs">
-          Loading Incident Center...
+        <div className="min-h-screen bg-background text-foreground">
+          <header className="h-14 border-b border-border/80 bg-background/80" />
+          <main className="p-5 sm:p-7 max-w-7xl mx-auto w-full">
+            <IncidentListSkeleton />
+          </main>
         </div>
       }
     >
