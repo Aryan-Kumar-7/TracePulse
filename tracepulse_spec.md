@@ -1,5 +1,5 @@
-# Project 1: TracePulse — Distributed Telemetry & AI Incident RCA Platform
-> **Target Level:** SDE 1 to SDE 2 transition  
+# TracePulse — Distributed Telemetry & AI Incident RCA Platform
+> An open-source, high-throughput observability platform engineered for distributed systems telemetry, real-time columnar analytics, and automated AI root-cause post-mortem synthesis.  
 > **Core Focus:** Backend Systems, High-Throughput Ingestion, Time-Series Databases, Queues, Observability, and Agentic AI Diagnosis.
 
 ---
@@ -123,7 +123,7 @@ ORDER BY (service_name, status_code, start_time, trace_id);
 
 ---
 
-## 6. Resume Bullet Points (Ready for CV)
+## 6. Key Engineering Highlights
 * *“Architected an OpenTelemetry-compliant observability platform in NestJS and ClickHouse capable of ingesting and querying 5,000+ spans/second with sub-second analytical latencies.”*
 * *“Designed an asynchronous stream-processing pipeline using Redis Streams and BullMQ to buffer high-throughput ingestion spikes, preventing database thread exhaustion.”*
 * *“Engineered an automated root-cause analysis worker that correlates distributed span trees across microservices and generates structured incident post-mortems using LLM synthesis.”*

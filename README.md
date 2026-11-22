@@ -1,6 +1,6 @@
 # ⚡ TracePulse — Distributed Telemetry & AI Incident RCA Platform
 
-> **Target Level:** SDE 1 ➔ SDE 2 Engineering Transition  
+> An open-source, high-throughput observability platform engineered for distributed systems telemetry, real-time columnar analytics, and automated AI root-cause post-mortem synthesis.  
 > **Core Focus:** High-Throughput Stream Ingestion, OpenTelemetry Standards, Columnar Storage (ClickHouse), Redis Streaming Buffers, and Automated AI Root-Cause Synthesis.
 
 ---
@@ -40,7 +40,7 @@ flowchart LR
 
 ---
 
-## 🚀 Key SDE 2 Engineering Design Decisions
+## 🚀 Key Architectural & Engineering Decisions
 
 1. **High-Throughput Gateway with Fastify:**
    - Swapped Express for `@nestjs/platform-fastify`, yielding lower serialization latency and sub-15ms round-trips for high-volume telemetry ingestion.
