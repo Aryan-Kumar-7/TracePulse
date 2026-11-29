@@ -8,6 +8,9 @@ import {
   Calendar,
   CheckCircle2,
   Clock,
+  ExternalLink,
+  GitCommit,
+  Github,
   Layers,
   RefreshCw,
   Sparkles,
@@ -36,6 +39,7 @@ export function IncidentDetailModal({
   onIncidentUpdated,
 }: IncidentDetailModalProps) {
   const [isDiagnosing, setIsDiagnosing] = useState(false);
+  const [isCreatingIssue, setIsCreatingIssue] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   if (!incident) return null;
@@ -52,6 +56,21 @@ export function IncidentDetailModal({
       setErrorMsg(err?.message || 'Failed to re-diagnose incident with AI.');
     } finally {
       setIsDiagnosing(false);
+    }
+  };
+
+  const handleCreateGithubIssue = async () => {
+    try {
+      setIsCreatingIssue(true);
+      setErrorMsg(null);
+      const updated = await api.createGithubIssue(incident.id);
+      if (onIncidentUpdated) {
+        onIncidentUpdated(updated);
+      }
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Failed to create GitHub issue.');
+    } finally {
+      setIsCreatingIssue(false);
     }
   };
 
@@ -125,14 +144,75 @@ export function IncidentDetailModal({
           </div>
         </div>
 
-        {/* Action Header: Re-Diagnose & Open Trace */}
+        {/* Suspect Commit Banner */}
+        {incident.suspectCommitSha && (
+          <div className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-xl bg-purple-500/10 border border-purple-500/20 text-xs">
+            <div className="flex items-center gap-2.5">
+              <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-purple-500/20 text-purple-400 shrink-0">
+                <GitCommit className="h-4 w-4" />
+              </div>
+              <div>
+                <span className="font-semibold text-purple-300">Correlated Suspect Commit:</span>{' '}
+                <span className="text-foreground font-mono text-[11px] font-bold">
+                  {incident.suspectCommitSha.slice(0, 7)}
+                </span>
+                {incident.suspectCommitMessage && (
+                  <span className="text-muted-foreground ml-1.5">
+                    "{incident.suspectCommitMessage}"
+                  </span>
+                )}
+                {incident.suspectCommitAuthor && (
+                  <span className="text-purple-400 ml-1.5 font-medium">
+                    by {incident.suspectCommitAuthor}
+                  </span>
+                )}
+              </div>
+            </div>
+            {incident.suspectCommitUrl && (
+              <a
+                href={incident.suspectCommitUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 text-[11px] font-semibold text-purple-300 hover:text-purple-200 transition-colors shrink-0"
+              >
+                <span>View Commit</span>
+                <ArrowUpRight className="h-3 w-3" />
+              </a>
+            )}
+          </div>
+        )}
+
+        {/* Action Header: Re-Diagnose & Open Trace & GitHub */}
         <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-border/80">
           <div className="flex items-center gap-2 text-xs text-muted-foreground font-sans">
             <Bot className="h-4 w-4 text-telemetry-purple" />
             <span>Automated AI Synthesis (Gemini / Heuristic Engine)</span>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
+            {incident.githubIssueUrl ? (
+              <a
+                href={incident.githubIssueUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#24292e] hover:bg-[#2f363d] text-white border border-white/10 transition-colors shadow-sm"
+              >
+                <Github className="h-3.5 w-3.5" />
+                <span>Issue #{incident.githubIssueNumber}</span>
+                <ExternalLink className="h-3 w-3 opacity-70" />
+              </a>
+            ) : (
+              <Button
+                variant="outline"
+                size="sm"
+                isLoading={isCreatingIssue}
+                onClick={handleCreateGithubIssue}
+                leftIcon={<Github className="h-3.5 w-3.5 text-foreground" />}
+              >
+                {isCreatingIssue ? 'Opening Issue...' : 'Create GitHub Issue'}
+              </Button>
+            )}
+
             {incident.traceId && onViewTrace && (
               <Button
                 variant="outline"

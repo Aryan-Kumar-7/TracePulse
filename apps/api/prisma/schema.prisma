@@ -39,18 +39,36 @@ model User {
 }
 
 model Project {
-  id          String       @id @default(uuid())
-  name        String
-  slug        String       @unique
-  ownerId     String       @map("owner_id")
-  owner       User         @relation("ProjectOwner", fields: [ownerId], references: [id], onDelete: Cascade)
-  apiKeys     ApiKey[]
-  incidents   Incident[]
-  alertRules  AlertRule[]
-  createdAt   DateTime     @default(now()) @map("created_at")
-  updatedAt   DateTime     @updatedAt @map("updated_at")
+  id                   String              @id @default(uuid())
+  name                 String
+  slug                 String              @unique
+  ownerId              String              @map("owner_id")
+  owner                User                @relation("ProjectOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  apiKeys              ApiKey[]
+  incidents            Incident[]
+  alertRules           AlertRule[]
+  // GitHub 1-Click App Integration
+  githubInstallationId Int?                @map("github_installation_id")
+  githubInstallation   GithubInstallation? @relation(fields: [githubInstallationId], references: [installationId], onDelete: SetNull)
+  githubRepoOwner      String?             @map("github_repo_owner")
+  githubRepoName       String?             @map("github_repo_name")
+  createdAt            DateTime            @default(now()) @map("created_at")
+  updatedAt            DateTime            @updatedAt @map("updated_at")
 
   @@map("projects")
+}
+
+model GithubInstallation {
+  id             String    @id @default(uuid())
+  installationId Int       @unique @map("installation_id")
+  accountLogin   String    @map("account_login")
+  accountType    String    @default("User") @map("account_type")
+  accountAvatar  String?   @map("account_avatar")
+  projects       Project[]
+  createdAt      DateTime  @default(now()) @map("created_at")
+  updatedAt      DateTime  @updatedAt @map("updated_at")
+
+  @@map("github_installations")
 }
 
 model ApiKey {
@@ -82,7 +100,16 @@ model Incident {
   createdAt           DateTime       @default(now()) @map("created_at")
   updatedAt           DateTime       @updatedAt @map("updated_at")
 
+  // GitHub Integration (v2.0)
+  suspectCommitSha     String?   @map("suspect_commit_sha")
+  suspectCommitMessage String?   @map("suspect_commit_message")
+  suspectCommitAuthor  String?   @map("suspect_commit_author")
+  suspectCommitUrl     String?   @map("suspect_commit_url")
+  githubIssueNumber    Int?      @map("github_issue_number")
+  githubIssueUrl       String?   @map("github_issue_url")
+
   @@index([projectId, serviceName, status])
+  @@index([githubIssueNumber])
   @@map("incidents")
 }
 

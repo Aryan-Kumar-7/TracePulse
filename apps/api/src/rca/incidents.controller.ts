@@ -82,4 +82,13 @@ export class IncidentsController {
   ) {
     return this.rcaService.diagnoseIncident(id, traceId);
   }
+
+  /**
+   * Creates an official GitHub Issue for an incident with the AI post-mortem report.
+   */
+  @Post(':id/github-issue')
+  @HttpCode(HttpStatus.OK)
+  async createGithubIssue(@Param('id') id: string) {
+    return this.rcaService.createGithubIssue(id);
+  }
 }

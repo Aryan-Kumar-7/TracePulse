@@ -4,6 +4,8 @@ import type {
   RecentTraceItem,
   ServiceMetrics,
   TraceTreeResponse,
+  GithubIntegrationStatus,
+  GithubRepository,
 } from './types';
 
 const API_BASE_URL =
@@ -116,6 +118,16 @@ class ApiClient {
   }
 
   /**
+   * Opens an official GitHub issue for the incident with the AI post-mortem report
+   */
+  async createGithubIssue(id: string): Promise<Incident> {
+    return this.request<Incident>(`/incidents/${id}/github-issue`, {
+      method: 'POST',
+      body: JSON.stringify({}),
+    });
+  }
+
+  /**
    * Fetch reconstructed span tree and critical failure path
    */
   async getTraceTree(traceId: string): Promise<TraceTreeResponse> {
@@ -141,6 +153,66 @@ class ApiClient {
   }> {
     return this.request('/v1/anomaly/check', {
       method: 'POST',
+    });
+  }
+
+  /**
+   * Retrieves GitHub integration status (App installation, connected repo, etc.)
+   */
+  async getGithubIntegrationStatus(projectId?: string): Promise<GithubIntegrationStatus> {
+    const query = projectId ? `?projectId=${encodeURIComponent(projectId)}` : '';
+    return this.request<GithubIntegrationStatus>(`/integrations/github/status${query}`);
+  }
+
+  /**
+   * Completes GitHub App installation callback
+   */
+  async installGithubApp(installationId: number, projectId?: string): Promise<{
+    installation: any;
+    repositories: GithubRepository[];
+    project: any;
+  }> {
+    return this.request('/integrations/github/install', {
+      method: 'POST',
+      body: JSON.stringify({ installationId, projectId }),
+    });
+  }
+
+  /**
+   * Fetches repositories available to the installation
+   */
+  async getGithubRepositories(
+    installationId?: number,
+    projectId?: string,
+  ): Promise<{ installationId: number | null; repositories: GithubRepository[] }> {
+    const params = new URLSearchParams();
+    if (installationId) params.set('installationId', String(installationId));
+    if (projectId) params.set('projectId', projectId);
+    const query = params.toString();
+    return this.request(`/integrations/github/repositories${query ? `?${query}` : ''}`);
+  }
+
+  /**
+   * Links a specific repository to a project
+   */
+  async linkGithubRepository(
+    projectId: string,
+    repoOwner: string,
+    repoName: string,
+  ): Promise<any> {
+    return this.request('/integrations/github/link-repo', {
+      method: 'PUT',
+      body: JSON.stringify({ projectId, repoOwner, repoName }),
+    });
+  }
+
+  /**
+   * Disconnects GitHub from a project
+   */
+  async disconnectGithub(projectId: string): Promise<any> {
+    return this.request('/integrations/github/disconnect', {
+      method: 'POST',
+      body: JSON.stringify({ projectId }),
     });
   }
 }

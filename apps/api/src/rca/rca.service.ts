@@ -3,6 +3,9 @@ import { PrismaService } from '../prisma/prisma.service';
 import { ClickHouseService } from '../clickhouse/clickhouse.service';
 import { SpanTreeService, normalizeTraceIdToUuid } from './span-tree.service';
 import { AiDiagnosisService } from './ai-diagnosis.service';
+import { GithubService } from '../github/github.service';
+import { GithubAppService } from '../github/github-app.service';
+import { GithubTargetContext } from '../github/github.types';
 import { Incident } from '@prisma/client';
 import { DiagnosisResult, SpanTree, CriticalFailurePath } from '@tracepulse/shared';
 
@@ -23,7 +26,42 @@ export class RcaService {
     private readonly clickhouseService: ClickHouseService,
     private readonly spanTreeService: SpanTreeService,
     private readonly aiDiagnosisService: AiDiagnosisService,
+    private readonly githubService: GithubService,
+    private readonly githubAppService: GithubAppService,
   ) {}
+
+  /**
+   * Resolves the active GitHub target context (token, owner, repo) for a project.
+   * If the project has a 1-Click GitHub App installation, mints an ephemeral installation token.
+   * Otherwise, falls back to the static environment configuration (PAT).
+   */
+  private async resolveGithubTargetContext(project?: {
+    githubInstallationId?: number | null;
+    githubRepoOwner?: string | null;
+    githubRepoName?: string | null;
+  } | null): Promise<GithubTargetContext> {
+    if (project?.githubInstallationId && this.githubAppService.isAppConfigured()) {
+      try {
+        const token = await this.githubAppService.getInstallationAccessToken(
+          project.githubInstallationId,
+        );
+        return {
+          token,
+          owner: project.githubRepoOwner || undefined,
+          repo: project.githubRepoName || undefined,
+        };
+      } catch (err: any) {
+        this.logger.warn(
+          `Failed to mint GitHub App installation token for installation ${project.githubInstallationId}: ${err?.message || err}. Falling back to default credentials.`,
+        );
+      }
+    }
+
+    return {
+      owner: project?.githubRepoOwner || undefined,
+      repo: project?.githubRepoName || undefined,
+    };
+  }
 
   /**
    * Diagnoses an incident by finding its trace, reconstructing the span tree,
@@ -38,13 +76,57 @@ export class RcaService {
       where: { id: incidentId },
       include: {
         project: {
-          select: { id: true, name: true, slug: true },
+          select: {
+            id: true,
+            name: true,
+            slug: true,
+            githubInstallationId: true,
+            githubRepoOwner: true,
+            githubRepoName: true,
+          },
         },
       },
     });
 
     if (!incident) {
       throw new NotFoundException(`Incident with ID "${incidentId}" not found.`);
+    }
+
+    const targetContext = await this.resolveGithubTargetContext(incident.project);
+
+    // Correlate suspect commit from GitHub if not already tagged
+    let suspectCommit = incident.suspectCommitSha
+      ? {
+          sha: incident.suspectCommitSha,
+          message: incident.suspectCommitMessage || '',
+          author: incident.suspectCommitAuthor || '',
+          url: incident.suspectCommitUrl || '',
+        }
+      : null;
+
+    if (!suspectCommit) {
+      try {
+        const found = await this.githubService.findSuspectCommit(
+          incident.createdAt,
+          60,
+          targetContext,
+        );
+        if (found) {
+          suspectCommit = {
+            sha: found.sha,
+            message: found.message,
+            author: found.authorName,
+            url: found.url,
+          };
+          this.logger.log(
+            `Correlated suspect commit ${found.shortSha} ("${found.message}") for incident ${incident.id}`,
+          );
+        }
+      } catch (err: any) {
+        this.logger.warn(
+          `Suspect commit correlation failed for incident ${incident.id}: ${err?.message || err}`,
+        );
+      }
     }
 
     let traceId = traceIdOverride || incident.traceId;
@@ -68,7 +150,11 @@ export class RcaService {
 - **Notice:** No sampled trace was recorded in the analytical window.
 
 ## Root Cause Analysis
-Traffic volume or error rate spiked beyond safe operating bounds. ClickHouse recorded elevated error counts without a correlated trace payload.
+Traffic volume or error rate spiked beyond safe operating bounds. ClickHouse recorded elevated error counts without a correlated trace payload.${
+        suspectCommit
+          ? `\n- **Suspect Commit:** [${suspectCommit.sha.slice(0, 7)}](${suspectCommit.url}) - "${suspectCommit.message}" by @${suspectCommit.author}`
+          : ''
+      }
 
 ## Remediation & Action Items
 1. Validate connectivity from \`${incident.serviceName}\` to TracePulse Ingestion Gateway.
@@ -79,6 +165,10 @@ Traffic volume or error rate spiked beyond safe operating bounds. ClickHouse rec
         where: { id: incident.id },
         data: {
           rootCauseMarkdown: fallbackReport,
+          suspectCommitSha: suspectCommit?.sha || incident.suspectCommitSha,
+          suspectCommitMessage: suspectCommit?.message || incident.suspectCommitMessage,
+          suspectCommitAuthor: suspectCommit?.author || incident.suspectCommitAuthor,
+          suspectCommitUrl: suspectCommit?.url || incident.suspectCommitUrl,
           updatedAt: new Date(),
         },
       });
@@ -106,6 +196,7 @@ Traffic volume or error rate spiked beyond safe operating bounds. ClickHouse rec
         p99LatencyMs: incident.p99LatencyMs,
         totalSpans: tree.totalSpans,
       },
+      suspectCommit: suspectCommit || undefined,
     });
 
     const updated = await this.prisma.incident.update({
@@ -115,6 +206,10 @@ Traffic volume or error rate spiked beyond safe operating bounds. ClickHouse rec
         rootCauseMarkdown: diagnosis.markdown,
         summary: diagnosis.summary || incident.summary,
         status: incident.status === 'OPEN' ? 'INVESTIGATING' : incident.status,
+        suspectCommitSha: suspectCommit?.sha || incident.suspectCommitSha,
+        suspectCommitMessage: suspectCommit?.message || incident.suspectCommitMessage,
+        suspectCommitAuthor: suspectCommit?.author || incident.suspectCommitAuthor,
+        suspectCommitUrl: suspectCommit?.url || incident.suspectCommitUrl,
         updatedAt: new Date(),
       },
       include: {
@@ -164,6 +259,125 @@ Traffic volume or error rate spiked beyond safe operating bounds. ClickHouse rec
       asciiTree,
       diagnosis,
     };
+  }
+
+  /**
+   * Opens an official GitHub Issue for the specified incident.
+   * If an issue has already been opened, returns the existing record idempotently.
+   */
+  async createGithubIssue(incidentId: string): Promise<Incident> {
+    const incident = await this.prisma.incident.findUnique({
+      where: { id: incidentId },
+      include: {
+        project: {
+          select: {
+            id: true,
+            name: true,
+            slug: true,
+            githubInstallationId: true,
+            githubRepoOwner: true,
+            githubRepoName: true,
+          },
+        },
+      },
+    });
+
+    if (!incident) {
+      throw new NotFoundException(`Incident with ID "${incidentId}" not found.`);
+    }
+
+    // Idempotency: if issue already created, return incident directly
+    if (incident.githubIssueUrl && incident.githubIssueNumber) {
+      this.logger.log(
+        `GitHub Issue #${incident.githubIssueNumber} already exists for incident ${incident.id}.`,
+      );
+      return incident;
+    }
+
+    const targetContext = await this.resolveGithubTargetContext(incident.project);
+
+    if (!this.githubService.isConfigured(targetContext)) {
+      throw new Error(
+        'GitHub integration is not configured. Please connect a GitHub App in Settings or set GITHUB_TOKEN.',
+      );
+    }
+
+    const webAppUrl = process.env.WEB_APP_URL || 'http://localhost:3000';
+    const traceDeepLink = incident.traceId
+      ? `${webAppUrl}/traces?traceId=${incident.traceId}`
+      : null;
+
+    const cleanSummary = incident.summary
+      ? incident.summary.replace(/^#+\s*/, '').split('\n')[0].trim().slice(0, 100)
+      : 'Telemetry Anomaly';
+
+    const title = `[TracePulse Incident] ${incident.serviceName}: ${cleanSummary}`;
+
+    let body = `# 🚨 TracePulse Automated Incident Report\n\n`;
+    body += `| Attribute | Value |\n`;
+    body += `| :--- | :--- |\n`;
+    body += `| **Service** | \`${incident.serviceName}\` |\n`;
+    body += `| **Incident ID** | \`${incident.id}\` |\n`;
+    body += `| **Status** | \`${incident.status}\` |\n`;
+    body += `| **Detected At** | ${incident.createdAt.toISOString()} |\n`;
+    body += `| **Error Rate** | **${incident.errorRate}%** |\n`;
+    body += `| **P99 Latency** | **${incident.p99LatencyMs}ms** |\n\n`;
+
+    if (incident.suspectCommitSha) {
+      body += `### 🔍 Correlated Suspect Commit\n`;
+      body += `*Pushed to \`main\` in the 60-minute window prior to incident breach:*\n`;
+      body += `- **Commit:** [\`${incident.suspectCommitSha.slice(0, 7)}\`](${incident.suspectCommitUrl})\n`;
+      body += `- **Author:** ${incident.suspectCommitAuthor || 'Unknown'}\n`;
+      body += `- **Message:** "${incident.suspectCommitMessage || 'No commit message'}"\n\n`;
+    }
+
+    if (traceDeepLink) {
+      body += `### 🔗 Distributed Trace Waterfall\n`;
+      body += `Direct access to reconstructed span hierarchy and bottleneck analysis:\n`;
+      body += `👉 **[Inspect Trace in TracePulse](${traceDeepLink})** (Trace ID: \`${incident.traceId}\`)\n\n`;
+    }
+
+    body += `### 🧠 AI Root Cause Analysis & Actionable Remediation\n\n`;
+    body += incident.rootCauseMarkdown
+      ? incident.rootCauseMarkdown
+      : `*AI diagnosis pending or in progress.*\n`;
+
+    body += `\n\n---\n*Automated incident report generated by [TracePulse APM](https://github.com/Aryan-Kumar-7/TracePulse).*`;
+
+    const labels = [
+      'incident',
+      'tracepulse',
+      `service:${incident.serviceName}`,
+    ];
+
+    const issue = await this.githubService.createIssue(
+      {
+        title,
+        body,
+        labels,
+      },
+      targetContext,
+    );
+
+    const updated = await this.prisma.incident.update({
+      where: { id: incident.id },
+      data: {
+        githubIssueNumber: issue.number,
+        githubIssueUrl: issue.htmlUrl,
+        updatedAt: new Date(),
+      },
+      include: {
+        project: {
+          select: { id: true, name: true, slug: true },
+        },
+      },
+    });
+
+    this.logger.log(
+      `Successfully created GitHub Issue #${issue.number} for incident ${incident.id}: ${issue.htmlUrl}`,
+    );
+
+    return updated;
   }
 
   /**

@@ -9,6 +9,7 @@ import { HealthModule } from './health/health.module';
 import { ConsumerModule } from './consumer/consumer.module';
 import { AnomalyModule } from './anomaly/anomaly.module';
 import { RcaModule } from './rca/rca.module';
+import { GithubModule } from './github/github.module';
 
 @Module({
   imports: [
@@ -25,6 +26,7 @@ import { RcaModule } from './rca/rca.module';
     ConsumerModule,
     AnomalyModule,
     RcaModule,
+    GithubModule,
   ],
 })
 export class AppModule {}

@@ -9,6 +9,7 @@ import {
   CheckCircle2,
   Clock,
   Database,
+  Github,
   Layers,
   Pause,
   Play,
@@ -33,7 +34,7 @@ import { useTheme } from '@/lib/theme';
 import { CommandPalette } from './CommandPalette';
 
 export interface NavbarProps {
-  activeTab?: 'overview' | 'incidents' | 'traces';
+  activeTab?: 'overview' | 'incidents' | 'traces' | 'integrations';
   onTabChange?: (tab: 'overview' | 'incidents' | 'traces') => void;
   onRefresh?: () => void;
   isRefreshing?: boolean;
@@ -132,7 +133,7 @@ export function Navbar({
     health?.services.postgres === 'up';
 
   interface NavItem {
-    id: 'overview' | 'incidents' | 'traces';
+    id: 'overview' | 'incidents' | 'traces' | 'integrations';
     label: string;
     href: string;
     icon: React.ComponentType<{ className?: string }>;
@@ -158,6 +159,12 @@ export function Navbar({
       label: 'Trace Waterfall',
       href: '/traces',
       icon: Layers,
+    },
+    {
+      id: 'integrations',
+      label: 'Integrations',
+      href: '/settings/integrations',
+      icon: Github,
     },
   ];
 

@@ -19,6 +19,13 @@ export interface DiagnosisContext {
     p95LatencyMs?: number;
     totalSpans?: number;
   };
+  suspectCommit?: {
+    sha: string;
+    message: string;
+    author: string;
+    url: string;
+    pushedAt?: string;
+  };
 }
 
 @Injectable()
@@ -56,6 +63,9 @@ export class AiDiagnosisService {
       criticalPath.httpStatusCode ? `- HTTP Status Code: ${criticalPath.httpStatusCode}` : null,
       criticalPath.dbSystem ? `- Database System: ${criticalPath.dbSystem}` : null,
       criticalPath.dbStatement ? `- Database Query / Statement: \`${criticalPath.dbStatement}\`` : null,
+      context.suspectCommit
+        ? `- Suspect Git Commit: \`${context.suspectCommit.sha.slice(0, 7)}\` ("${context.suspectCommit.message}") by @${context.suspectCommit.author} (${context.suspectCommit.url})`
+        : null,
       criticalPath.path.length > 0
         ? `- Failure Propagation Path: ${criticalPath.path.map((s) => `\`${s.serviceName}\` (${s.name})`).join(' ➔ ')}`
         : null,

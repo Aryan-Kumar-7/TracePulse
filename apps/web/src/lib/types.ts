@@ -3,6 +3,8 @@ import type {
   CriticalFailurePath,
   FailureClassification,
   DiagnosisResult,
+  SuspectCommitInfo,
+  GithubIssueInfo,
 } from '@tracepulse/shared';
 
 export type {
@@ -10,6 +12,8 @@ export type {
   CriticalFailurePath,
   FailureClassification,
   DiagnosisResult,
+  SuspectCommitInfo,
+  GithubIssueInfo,
 };
 
 export interface TraceTreeResponse {
@@ -38,6 +42,12 @@ export interface Incident {
   resolvedAt: string | null;
   createdAt: string;
   updatedAt: string;
+  suspectCommitSha?: string | null;
+  suspectCommitMessage?: string | null;
+  suspectCommitAuthor?: string | null;
+  suspectCommitUrl?: string | null;
+  githubIssueNumber?: number | null;
+  githubIssueUrl?: string | null;
   project?: {
     id: string;
     name: string;
@@ -86,3 +96,35 @@ export interface RecentTraceItem {
   startTime: string;
   spanCount: number;
 }
+
+export interface GithubIntegrationStatus {
+  isAppConfigured: boolean;
+  isPatConfigured: boolean;
+  appSlug: string | null;
+  installUrl: string | null;
+  project: {
+    id: string;
+    name: string;
+    slug: string;
+    githubRepoOwner?: string | null;
+    githubRepoName?: string | null;
+    githubInstallation?: {
+      installationId: number;
+      accountLogin: string;
+      accountType: string;
+      accountAvatar?: string | null;
+    } | null;
+  } | null;
+}
+
+export interface GithubRepository {
+  id: number;
+  name: string;
+  fullName: string;
+  owner: string;
+  private: boolean;
+  htmlUrl: string;
+  defaultBranch: string;
+  description?: string;
+}
+

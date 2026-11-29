@@ -13,6 +13,9 @@ import {
   CheckCircle2,
   Clock,
   Copy,
+  ExternalLink,
+  GitCommit,
+  Github,
   Layers,
   Play,
   RotateCcw,
@@ -59,6 +62,7 @@ export function IncidentList({
   const [searchQuery, setSearchQuery] = useState('');
   const [isScanning, setIsScanning] = useState(false);
   const [isDiagnosing, setIsDiagnosing] = useState(false);
+  const [isCreatingIssue, setIsCreatingIssue] = useState(false);
   const [scanMessage, setScanMessage] = useState<string | null>(null);
   const [diagnoseError, setDiagnoseError] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState(false);
@@ -89,6 +93,19 @@ export function IncidentList({
       setDiagnoseError(err?.message || 'Failed to re-diagnose incident with AI.');
     } finally {
       setIsDiagnosing(false);
+    }
+  };
+
+  const handleCreateGithubIssue = async (incident: Incident) => {
+    try {
+      setIsCreatingIssue(true);
+      setDiagnoseError(null);
+      await api.createGithubIssue(incident.id);
+      if (onRefresh) onRefresh();
+    } catch (err: any) {
+      setDiagnoseError(err?.message || 'Failed to create GitHub issue.');
+    } finally {
+      setIsCreatingIssue(false);
     }
   };
 
@@ -270,6 +287,18 @@ export function IncidentList({
                               Trace: {incident.traceId.slice(0, 8)}...
                             </div>
                           )}
+                          {incident.suspectCommitSha && (
+                            <div className="flex items-center gap-1 text-[10px] text-purple-400 font-mono">
+                              <GitCommit className="h-3 w-3 shrink-0" />
+                              <span>{incident.suspectCommitSha.slice(0, 7)}</span>
+                            </div>
+                          )}
+                          {incident.githubIssueNumber && (
+                            <div className="flex items-center gap-1 text-[10px] text-slate-400 font-mono">
+                              <Github className="h-3 w-3 shrink-0" />
+                              <span>#{incident.githubIssueNumber}</span>
+                            </div>
+                          )}
                         </div>
                       </div>
                     </div>
@@ -319,7 +348,30 @@ export function IncidentList({
                   </div>
 
                   {/* Actions */}
-                  <div className="flex items-center gap-2 shrink-0">
+                  <div className="flex items-center gap-2 shrink-0 flex-wrap">
+                    {activeIncident.githubIssueUrl ? (
+                      <a
+                        href={activeIncident.githubIssueUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#24292e] hover:bg-[#2f363d] text-white border border-white/10 transition-colors shadow-sm"
+                      >
+                        <Github className="h-3.5 w-3.5" />
+                        <span>Issue #{activeIncident.githubIssueNumber}</span>
+                        <ExternalLink className="h-3 w-3 opacity-70" />
+                      </a>
+                    ) : (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        isLoading={isCreatingIssue}
+                        onClick={() => handleCreateGithubIssue(activeIncident)}
+                        leftIcon={<Github className="h-3.5 w-3.5 text-foreground" />}
+                      >
+                        {isCreatingIssue ? 'Opening...' : 'Create GitHub Issue'}
+                      </Button>
+                    )}
+
                     {activeIncident.traceId && onViewTrace && (
                       <Button
                         variant="outline"
@@ -379,6 +431,44 @@ export function IncidentList({
                     </div>
                   </div>
                 </div>
+
+                {/* Suspect Commit Banner */}
+                {activeIncident.suspectCommitSha && (
+                  <div className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-xl bg-purple-500/10 border border-purple-500/20 text-xs">
+                    <div className="flex items-center gap-2.5">
+                      <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-purple-500/20 text-purple-400 shrink-0">
+                        <GitCommit className="h-4 w-4" />
+                      </div>
+                      <div>
+                        <span className="font-semibold text-purple-300">Correlated Suspect Commit:</span>{' '}
+                        <span className="text-foreground font-mono text-[11px] font-bold">
+                          {activeIncident.suspectCommitSha.slice(0, 7)}
+                        </span>
+                        {activeIncident.suspectCommitMessage && (
+                          <span className="text-muted-foreground ml-1.5">
+                            "{activeIncident.suspectCommitMessage}"
+                          </span>
+                        )}
+                        {activeIncident.suspectCommitAuthor && (
+                          <span className="text-purple-400 ml-1.5 font-medium">
+                            by {activeIncident.suspectCommitAuthor}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                    {activeIncident.suspectCommitUrl && (
+                      <a
+                        href={activeIncident.suspectCommitUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1 text-[11px] font-semibold text-purple-300 hover:text-purple-200 transition-colors shrink-0"
+                      >
+                        <span>View Commit</span>
+                        <ArrowUpRight className="h-3 w-3" />
+                      </a>
+                    )}
+                  </div>
+                )}
 
                 {diagnoseError && (
                   <div className="p-3 rounded-lg bg-destructive/10 border border-destructive/30 text-destructive text-xs">

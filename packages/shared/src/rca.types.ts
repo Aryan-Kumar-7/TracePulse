@@ -62,3 +62,22 @@ export interface DiagnosisResult {
   provider: 'gemini' | 'heuristic_fallback';
   generatedAt: string;
 }
+
+export interface SuspectCommitInfo {
+  sha: string;
+  shortSha: string;
+  message: string;
+  authorName: string;
+  pushedAt: string;
+  url: string;
+}
+
+export interface GithubIssueInfo {
+  number: number;
+  url: string;
+  htmlUrl: string;
+  title: string;
+  state: string;
+  createdAt: string;
+}
+

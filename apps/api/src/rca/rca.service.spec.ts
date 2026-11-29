@@ -44,12 +44,38 @@ describe('RcaService', () => {
 
     spanTreeService = new SpanTreeService(mockClickHouse);
     aiDiagnosisService = new AiDiagnosisService({ get: () => undefined } as any);
+    const mockGithubService: any = {
+      isConfigured: vi.fn().mockReturnValue(true),
+      findSuspectCommit: vi.fn().mockResolvedValue({
+        sha: 'abcd1234efgh5678',
+        shortSha: 'abcd123',
+        message: 'fix: checkout retry',
+        authorName: 'Aryan Kumar',
+        url: 'https://github.com/Aryan-Kumar-7/TracePulse/commit/abcd1234efgh5678',
+        pushedAt: new Date().toISOString(),
+      }),
+      createIssue: vi.fn().mockResolvedValue({
+        number: 88,
+        url: 'https://api.github.com/repos/Aryan-Kumar-7/TracePulse/issues/88',
+        htmlUrl: 'https://github.com/Aryan-Kumar-7/TracePulse/issues/88',
+        title: '[TracePulse Incident] order-service: Error spike detected',
+        state: 'open',
+        createdAt: new Date().toISOString(),
+      }),
+    };
+
+    const mockGithubAppService: any = {
+      isAppConfigured: vi.fn().mockReturnValue(false),
+      getInstallationAccessToken: vi.fn().mockResolvedValue('ghs_test_token'),
+    };
 
     rcaService = new RcaService(
       mockPrisma,
       mockClickHouse,
       spanTreeService,
       aiDiagnosisService,
+      mockGithubService,
+      mockGithubAppService,
     );
   });
 
@@ -98,6 +124,8 @@ describe('RcaService', () => {
     expect(updateCall.data.rootCauseMarkdown).toContain('## Root Cause Analysis');
     expect(updateCall.data.rootCauseMarkdown).toContain('## Remediation & Action Items');
     expect(updateCall.data.status).toBe('INVESTIGATING');
+    expect(updateCall.data.suspectCommitSha).toBe('abcd1234efgh5678');
+    expect(updateCall.data.suspectCommitAuthor).toBe('Aryan Kumar');
     expect(updated.rootCauseMarkdown).toBeTruthy();
   });
 
@@ -116,5 +144,36 @@ describe('RcaService', () => {
     const updateCall = mockPrisma.incident.update.mock.calls[0][0];
     expect(updateCall.data.rootCauseMarkdown).toContain('Incident Diagnostic Report');
     expect(updateCall.data.rootCauseMarkdown).toContain('order-service');
+  });
+
+  it('creates GitHub issue and persists issue URL on incident', async () => {
+    mockPrisma.incident.findUnique.mockResolvedValue(mockIncident);
+    mockPrisma.incident.update.mockImplementation((args: any) => ({
+      ...mockIncident,
+      ...args.data,
+    }));
+
+    const result = await rcaService.createGithubIssue('inc-123');
+
+    expect(mockPrisma.incident.update).toHaveBeenCalledTimes(1);
+    const updateCall = mockPrisma.incident.update.mock.calls[0][0];
+    expect(updateCall.data.githubIssueNumber).toBe(88);
+    expect(updateCall.data.githubIssueUrl).toContain('issues/88');
+    expect(result.githubIssueNumber).toBe(88);
+  });
+
+  it('returns existing incident idempotently when GitHub issue already exists', async () => {
+    const existingIssueIncident = {
+      ...mockIncident,
+      githubIssueNumber: 88,
+      githubIssueUrl: 'https://github.com/Aryan-Kumar-7/TracePulse/issues/88',
+    };
+    mockPrisma.incident.findUnique.mockResolvedValue(existingIssueIncident);
+
+    const result = await rcaService.createGithubIssue('inc-123');
+
+    // Should not call update again
+    expect(mockPrisma.incident.update).not.toHaveBeenCalled();
+    expect(result.githubIssueNumber).toBe(88);
   });
 });
