@@ -1,6 +1,9 @@
+import { AuthConfig, buildAuthConfig } from './auth.config';
+
 export interface AppConfig {
   port: number;
   nodeEnv: string;
+  auth: AuthConfig;
   redis: {
     host: string;
     port: number;
@@ -18,6 +21,7 @@ export interface AppConfig {
 export default (): AppConfig => ({
   port: parseInt(process.env.PORT || '4000', 10),
   nodeEnv: process.env.NODE_ENV || 'development',
+  auth: buildAuthConfig(process.env),
   redis: {
     host: process.env.REDIS_HOST || 'localhost',
     port: parseInt(process.env.REDIS_PORT || '6379', 10),

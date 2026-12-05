@@ -122,11 +122,17 @@ export function normalizeOtlpSpan(
   span: OtlpSpan,
   serviceName: string,
   resourceAttributes: Record<string, string>,
+  projectId?: string,
 ): NormalizedSpan {
   const spanAttributes = {
     ...resourceAttributes,
     ...flattenAttributes(span.attributes),
   };
+
+  if (projectId) {
+    spanAttributes['project.id'] = projectId;
+    spanAttributes['projectId'] = projectId;
+  }
 
   // Timestamps in nanoseconds
   const startNano = BigInt(span.startTimeUnixNano || 0);
@@ -178,6 +184,7 @@ export function normalizeOtlpSpan(
  */
 export function normalizeExportTraceRequest(
   payload: ExportTraceServiceRequest,
+  projectId?: string,
 ): { payloads: TraceStreamPayload[]; totalSpans: number } {
   const traceMap = new Map<string, { serviceName: string; spans: NormalizedSpan[] }>();
   let totalSpans = 0;
@@ -196,7 +203,7 @@ export function normalizeExportTraceRequest(
 
     for (const scopeSpan of resourceSpan.scopeSpans || []) {
       for (const span of scopeSpan.spans || []) {
-        const normalized = normalizeOtlpSpan(span, serviceName, resourceAttrs);
+        const normalized = normalizeOtlpSpan(span, serviceName, resourceAttrs, projectId);
         totalSpans++;
 
         const existing = traceMap.get(normalized.traceId);

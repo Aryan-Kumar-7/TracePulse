@@ -132,9 +132,7 @@ function IntegrationsContent() {
   };
 
   return (
-    <div className="min-h-screen bg-background text-foreground flex flex-col font-sans">
-      <Navbar activeTab="integrations" />
-
+    <div className="bg-background text-foreground flex flex-col font-sans">
       <main className="flex-1 max-w-5xl w-full mx-auto p-4 sm:p-6 lg:p-8 space-y-8">
         {/* Page Header */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6 border-b border-border/80">

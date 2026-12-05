@@ -10,6 +10,9 @@ import { ConsumerModule } from './consumer/consumer.module';
 import { AnomalyModule } from './anomaly/anomaly.module';
 import { RcaModule } from './rca/rca.module';
 import { GithubModule } from './github/github.module';
+import { AuthModule } from './auth/auth.module';
+import { ProjectsModule } from './projects/projects.module';
+import { UsersModule } from './users/users.module';
 
 @Module({
   imports: [
@@ -21,6 +24,9 @@ import { GithubModule } from './github/github.module';
     RedisModule,
     ClickHouseModule,
     PrismaModule,
+    AuthModule,
+    ProjectsModule,
+    UsersModule,
     IngestionModule,
     HealthModule,
     ConsumerModule,

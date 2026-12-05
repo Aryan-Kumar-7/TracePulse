@@ -128,3 +128,47 @@ export interface GithubRepository {
   description?: string;
 }
 
+export interface User {
+  id: string;
+  email: string;
+  name: string | null;
+  role: 'ADMIN' | 'MEMBER' | 'VIEWER' | string;
+  avatarUrl: string | null;
+  githubId: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ApiKeyItem {
+  id: string;
+  name: string;
+  prefix: string;
+  rateLimit: number;
+  lastUsedAt: string | null;
+  createdAt: string;
+  key?: string; // only present on creation
+  projectId?: string;
+}
+
+export interface ProjectItem {
+  id: string;
+  name: string;
+  slug: string;
+  ownerId?: string;
+  apiKeys?: ApiKeyItem[];
+  githubRepoOwner?: string | null;
+  githubRepoName?: string | null;
+  githubInstallation?: {
+    installationId: number;
+    accountLogin: string;
+    accountAvatar?: string | null;
+  } | null;
+  _count?: {
+    incidents?: number;
+    apiKeys?: number;
+    alertRules?: number;
+  };
+  createdAt?: string;
+  updatedAt?: string;
+}
+

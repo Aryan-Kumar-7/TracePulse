@@ -67,6 +67,27 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
+   * Stores a string value with a strict TTL in seconds.
+   */
+  async setWithTtl(key: string, value: string, ttlSeconds: number): Promise<void> {
+    await this.client.set(key, value, 'EX', ttlSeconds);
+  }
+
+  /**
+   * Atomically retrieves and deletes a key (single-use consumption).
+   */
+  async getAndDelete(key: string): Promise<string | null> {
+    return this.client.getdel(key);
+  }
+
+  /**
+   * Deletes a key if present.
+   */
+  async deleteKey(key: string): Promise<void> {
+    await this.client.del(key);
+  }
+
+  /**
    * High-throughput push to Redis Stream using XADD with approximate trimming (MAXLEN ~ N)
    * This guarantees O(1) time complexity and memory safety without blocking the event loop.
    */

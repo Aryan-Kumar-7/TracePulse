@@ -27,11 +27,11 @@ export class GithubService {
     this.owner =
       this.configService.get<string>('GITHUB_REPO_OWNER') ||
       process.env.GITHUB_REPO_OWNER ||
-      'Aryan-Kumar-7';
+      '';
     this.repo =
       this.configService.get<string>('GITHUB_REPO_NAME') ||
       process.env.GITHUB_REPO_NAME ||
-      'TracePulse';
+      '';
   }
 
   /**

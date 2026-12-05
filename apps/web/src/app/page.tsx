@@ -15,6 +15,7 @@ import {
   Gauge,
   Layers,
   Radio,
+  RefreshCw,
   Server,
   ShieldAlert,
   Sparkles,
@@ -23,7 +24,7 @@ import {
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import type { Incident, ServiceMetrics } from '@/lib/types';
-import { formatMs, formatNumber, formatPercent } from '@/lib/utils';
+import { formatMs, formatNumber, formatPercent, cn } from '@/lib/utils';
 import { Navbar } from '@/components/layout/Navbar';
 import { MetricStatCard } from '@/components/overview/MetricStatCard';
 import { ServiceHealthCards } from '@/components/overview/ServiceHealthCards';
@@ -152,21 +153,63 @@ function DashboardContent() {
   ).length;
 
   return (
-    <div className="flex min-h-screen flex-col bg-background text-foreground">
-      {/* Top Navbar */}
-      <Navbar
-        activeTab={activeTab}
-        onTabChange={setActiveTab}
-        onRefresh={() => fetchData(true)}
-        isRefreshing={isRefreshing}
-        timeRange={timeRange}
-        onTimeRangeChange={setTimeRange}
-        pollingInterval={pollingInterval}
-        onPollingIntervalChange={setPollingInterval}
-        openIncidentsCount={openIncidentsCount}
-      />
-
+    <div className="flex flex-col bg-background text-foreground">
       <main className="flex-1 p-5 sm:p-7 max-w-7xl mx-auto w-full space-y-7">
+        {/* Page Sub-Header */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-border/60">
+          <div>
+            <div className="flex items-center gap-2">
+              <h1 className="text-xl font-bold tracking-tight text-foreground font-sans">
+                System Overview
+              </h1>
+              <span className="rounded-full bg-emerald-500/10 text-emerald-500 border border-emerald-500/20 px-2 py-0.5 text-[10px] font-mono font-semibold">
+                Live OTel
+              </span>
+            </div>
+            <p className="text-xs text-muted-foreground mt-0.5">
+              Real-time service health, OTel throughput, and latency percentiles.
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {/* Time-Range Selector */}
+            <div className="flex items-center rounded-lg bg-secondary/80 p-0.5 border border-border/60 text-xs font-mono">
+              {(['5m', '15m', '1h', '24h'] as const).map((tr) => (
+                <button
+                  key={tr}
+                  onClick={() => setTimeRange(tr)}
+                  className={cn(
+                    'px-2 py-0.5 text-[11px] font-medium rounded transition-colors',
+                    timeRange === tr
+                      ? 'bg-card text-foreground border border-border shadow-xs'
+                      : 'text-muted-foreground hover:text-foreground',
+                  )}
+                  title={`Filter telemetry for last ${tr}`}
+                >
+                  {tr}
+                </button>
+              ))}
+            </div>
+
+            {/* Manual Refresh Button */}
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => fetchData(true)}
+              disabled={isRefreshing}
+              leftIcon={
+                <RefreshCw
+                  className={cn(
+                    'h-3 w-3 text-muted-foreground',
+                    isRefreshing && 'animate-spin text-primary',
+                  )}
+                />
+              }
+            >
+              Refresh
+            </Button>
+          </div>
+        </div>
         {fetchError && (
           <div className="rounded-xl border border-destructive/40 bg-destructive/10 p-3.5 text-xs text-destructive flex items-center justify-between">
             <div className="flex items-center gap-2.5">

@@ -6,6 +6,9 @@ import type {
   TraceTreeResponse,
   GithubIntegrationStatus,
   GithubRepository,
+  User,
+  ProjectItem,
+  ApiKeyItem,
 } from './types';
 
 const API_BASE_URL =
@@ -27,6 +30,7 @@ class ApiClient {
       };
 
       const res = await fetch(url, {
+        credentials: 'include',
         headers,
         ...options,
         // Disable aggressive caching for real-time telemetry
@@ -213,6 +217,211 @@ class ApiClient {
     return this.request('/integrations/github/disconnect', {
       method: 'POST',
       body: JSON.stringify({ projectId }),
+    });
+  }
+
+  // ==========================================
+  // Native Authentication & Multi-Tenancy APIs
+  // ==========================================
+
+  /**
+   * Register a new account with email & password
+   */
+  async register(data: { email: string; password: string; name?: string }): Promise<{
+    user: User;
+    project: ProjectItem;
+    defaultApiKey: string;
+    token: string;
+  }> {
+    return this.request('/v1/auth/register', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  /**
+   * Log in with email & password
+   */
+  async login(data: { email: string; password: string }): Promise<{
+    user: User;
+    projects: ProjectItem[];
+    token: string;
+  }> {
+    return this.request('/v1/auth/login', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  /**
+   * Clears the HTTP-only session cookie
+   */
+  async logout(): Promise<{ success: boolean; message: string }> {
+    return this.request('/v1/auth/logout', {
+      method: 'POST',
+    });
+  }
+
+  /**
+   * Returns currently authenticated user and their projects
+   */
+  async getMe(): Promise<{ user: User; projects: ProjectItem[] }> {
+    return this.request('/v1/auth/me');
+  }
+
+  /**
+   * List all projects the logged-in user belongs to
+   */
+  async getProjects(): Promise<ProjectItem[]> {
+    return this.request('/v1/projects');
+  }
+
+  /**
+   * Retrieves single project details
+   */
+  async getProject(id: string): Promise<ProjectItem> {
+    return this.request(`/v1/projects/${id}`);
+  }
+
+  /**
+   * Creates a new project with a unique slug
+   */
+  async createProject(name: string, slug?: string): Promise<{
+    project: ProjectItem;
+    defaultApiKey?: string;
+    apiKey?: ApiKeyItem;
+  }> {
+    return this.request('/v1/projects', {
+      method: 'POST',
+      body: JSON.stringify({ name, slug }),
+    });
+  }
+
+  /**
+   * Deletes a project
+   */
+  async deleteProject(id: string): Promise<{ success: boolean; message: string }> {
+    return this.request(`/v1/projects/${id}`, {
+      method: 'DELETE',
+    });
+  }
+
+  /**
+   * List active API keys for a project
+   */
+  async getProjectApiKeys(projectId: string): Promise<ApiKeyItem[]> {
+    return this.request(`/v1/projects/${projectId}/api-keys`);
+  }
+
+  /**
+   * Generates a new secret ingestion API key (tp_live_<32_random_hex>)
+   */
+  async createProjectApiKey(
+    projectId: string,
+    name: string,
+    rateLimit?: number,
+  ): Promise<ApiKeyItem> {
+    return this.request(`/v1/projects/${projectId}/api-keys`, {
+      method: 'POST',
+      body: JSON.stringify({ name, rateLimit }),
+    });
+  }
+
+  /**
+   * Revokes/deletes an active API key
+   */
+  async revokeProjectApiKey(
+    projectId: string,
+    keyId: string,
+  ): Promise<{ success: boolean; message: string }> {
+    return this.request(`/v1/projects/${projectId}/api-keys/${keyId}`, {
+      method: 'DELETE',
+    });
+  }
+
+  /**
+   * Returns the backend URL that initiates the GitHub OAuth 2.0 redirect flow.
+   */
+  getGithubOAuthUrl(): string {
+    return `${this.baseUrl}/v1/auth/github`;
+  }
+
+  /**
+   * Verifies and logs in directly with a real GitHub Personal Access Token (100% Free, real GitHub API verification)
+   */
+  async loginWithGithubToken(token: string): Promise<{
+    user: User;
+    token: string;
+    project: ProjectItem;
+  }> {
+    return this.request('/v1/auth/github/token', {
+      method: 'POST',
+      body: JSON.stringify({ token }),
+    });
+  }
+
+  /**
+   * Links a verified GitHub identity to an already logged-in user
+   */
+  async linkGithubToken(token: string): Promise<{ user: User; message: string }> {
+    return this.request('/v1/auth/github/link', {
+      method: 'POST',
+      body: JSON.stringify({ token }),
+    });
+  }
+
+  // ==========================================
+  // User & Team Management APIs
+  // ==========================================
+
+  /**
+   * Lists all users in the workspace
+   */
+  async getUsers(): Promise<User[]> {
+    return this.request('/v1/users');
+  }
+
+  /**
+   * Gets current user profile with owned projects
+   */
+  async getUserProfile(): Promise<User & { projects: ProjectItem[] }> {
+    return this.request('/v1/users/me');
+  }
+
+  /**
+   * Updates user profile (name, avatarUrl)
+   */
+  async updateProfile(data: { name?: string; avatarUrl?: string }): Promise<User> {
+    return this.request('/v1/users/me', {
+      method: 'PATCH',
+      body: JSON.stringify(data),
+    });
+  }
+
+  /**
+   * Updates a user's role (ADMIN, MEMBER, VIEWER)
+   */
+  async updateUserRole(
+    userId: string,
+    role: 'ADMIN' | 'MEMBER' | 'VIEWER' | string,
+  ): Promise<User> {
+    return this.request(`/v1/users/${userId}/role`, {
+      method: 'PATCH',
+      body: JSON.stringify({ role }),
+    });
+  }
+
+  /**
+   * Invites a new team member
+   */
+  async inviteUser(data: {
+    email: string;
+    name?: string;
+    role?: 'ADMIN' | 'MEMBER' | 'VIEWER' | string;
+  }): Promise<{ user: User; project: ProjectItem; temporaryPassword?: string }> {
+    return this.request('/v1/users/invite', {
+      method: 'POST',
+      body: JSON.stringify(data),
     });
   }
 }

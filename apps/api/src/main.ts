@@ -4,7 +4,10 @@ import {
   NestFastifyApplication,
 } from '@nestjs/platform-fastify';
 import { Logger, ValidationPipe } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import fastifyCookie from '@fastify/cookie';
 import { AppModule } from './app.module';
+import { AuthConfig, createCorsOriginValidator } from './config/auth.config';
 
 async function bootstrap() {
   const logger = new Logger('TracePulseGateway');
@@ -16,11 +19,25 @@ async function bootstrap() {
     }),
   );
 
-  // Enable CORS for frontend dashboard and cross-origin agents
+  const configService = app.get(ConfigService);
+  const authConfig = configService.getOrThrow<AuthConfig>('auth');
+
+  // Register cookie parser for secure HttpOnly JWT session tokens
+  await app.register(fastifyCookie as any, {
+    secret: authConfig.cookieSecret,
+  });
+
+  // Enable CORS strictly for explicitly allowlisted trusted origins
   app.enableCors({
-    origin: '*',
-    methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS'],
-    allowedHeaders: ['Content-Type', 'Authorization', 'X-TracePulse-Api-Key'],
+    origin: createCorsOriginValidator(authConfig.corsAllowedOrigins),
+    credentials: true,
+    methods: ['GET', 'HEAD', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    allowedHeaders: [
+      'Content-Type',
+      'Authorization',
+      'X-TracePulse-Api-Key',
+      'x-tracepulse-key',
+    ],
   });
 
   app.useGlobalPipes(
@@ -31,7 +48,7 @@ async function bootstrap() {
     }),
   );
 
-  const port = process.env.PORT ? parseInt(process.env.PORT, 10) : 4000;
+  const port = configService.get<number>('port', 4000);
   await app.listen(port, '0.0.0.0');
 
   logger.log(`🚀 TracePulse Ingestion Gateway running on http://localhost:${port}`);
