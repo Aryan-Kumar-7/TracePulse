@@ -15,6 +15,7 @@ import {
 import { evaluateServiceAnomaly } from './anomaly-evaluator';
 import { Incident } from '@prisma/client';
 import { RcaService } from '../rca/rca.service';
+import { NotificationEngineService } from '../notifications/notification-engine.service';
 
 export interface ClickHouseMetricsRow {
   service_name: string;
@@ -38,6 +39,7 @@ export class AnomalyDetectorService implements OnModuleInit, OnModuleDestroy {
     private readonly clickhouseService: ClickHouseService,
     private readonly prisma: PrismaService,
     private readonly rcaService: RcaService,
+    private readonly notificationEngine: NotificationEngineService,
   ) {}
 
   onModuleInit() {
@@ -200,6 +202,8 @@ export class AnomalyDetectorService implements OnModuleInit, OnModuleDestroy {
       });
 
       let anomaliesBreachedCount = 0;
+      const breachedServices = new Set<string>();
+      const healthyServices: string[] = [];
 
       for (const metrics of serviceMetricsList) {
         // Resolve custom alert rules if configured for this service
@@ -220,11 +224,18 @@ export class AnomalyDetectorService implements OnModuleInit, OnModuleDestroy {
 
         if (evaluation.isBreached) {
           anomaliesBreachedCount++;
+          breachedServices.add(metrics.serviceName);
           const incident = await this.handleBreachedAnomaly(project.id, evaluation);
           if (incident) {
             incidents.push(incident);
           }
+        } else {
+          healthyServices.push(metrics.serviceName);
         }
+      }
+
+      if (healthyServices.length > 0) {
+        await this.resolveRecoveredIncidents(project.id, healthyServices);
       }
 
       if (anomaliesBreachedCount > 0) {
@@ -282,11 +293,14 @@ export class AnomalyDetectorService implements OnModuleInit, OnModuleDestroy {
               existingIncident.id,
               evaluation.metrics.sampleTraceId || existingIncident.traceId || undefined,
             )
-            .catch((err) =>
+            .catch((err) => {
               this.logger.error(
                 `Automated RCA diagnosis failed for existing incident ${existingIncident.id}: ${err?.message || err}`,
-              ),
-            );
+              );
+              void this.notificationEngine
+                .dispatchIncidentOpenedAlert(updated)
+                .catch(() => {});
+            });
         }
 
         return updated;
@@ -325,11 +339,15 @@ ${evaluation.reasons.map((r) => `  - ${r}`).join('\n')}
       // Asynchronously trigger AI Root-Cause Analysis diagnosis without blocking the detection loop
       this.rcaService
         .diagnoseIncident(created.id, created.traceId || undefined)
-        .catch((err) =>
+        .catch((err) => {
           this.logger.error(
             `Automated RCA diagnosis failed for incident ${created.id}: ${err?.message || err}`,
-          ),
-        );
+          );
+          // Fallback: ensure alert still dispatches even if RCA diagnosis throws
+          void this.notificationEngine
+            .dispatchIncidentOpenedAlert(created)
+            .catch(() => {});
+        });
 
       return created;
     } catch (err: any) {
@@ -338,6 +356,61 @@ ${evaluation.reasons.map((r) => `  - ${r}`).join('\n')}
         err?.stack,
       );
       return null;
+    }
+  }
+
+  /**
+   * Auto-resolves OPEN/INVESTIGATING incidents when the service reports healthy moving-window metrics.
+   */
+  private async resolveRecoveredIncidents(
+    projectId: string,
+    healthyServices: string[],
+  ): Promise<void> {
+    try {
+      const openIncidents = await this.prisma.incident.findMany({
+        where: {
+          projectId,
+          serviceName: { in: healthyServices },
+          status: { in: ['OPEN', 'INVESTIGATING'] },
+        },
+        include: {
+          project: {
+            select: { id: true, name: true, slug: true },
+          },
+        },
+      });
+
+      for (const incident of openIncidents) {
+        const resolved = await this.prisma.incident.update({
+          where: { id: incident.id },
+          data: {
+            status: 'RESOLVED',
+            resolvedAt: new Date(),
+            updatedAt: new Date(),
+          },
+          include: {
+            project: {
+              select: { id: true, name: true, slug: true },
+            },
+          },
+        });
+
+        this.logger.log(
+          `✅ [INCIDENT AUTO-RESOLVED] ${resolved.id} for service "${resolved.serviceName}" after metrics returned within thresholds.`,
+        );
+
+        void this.notificationEngine
+          .dispatchIncidentResolvedAlert(resolved)
+          .catch((err) =>
+            this.logger.error(
+              `Failed to dispatch auto-resolved alert for incident ${resolved.id}: ${err?.message || err}`,
+            ),
+          );
+      }
+    } catch (err: any) {
+      this.logger.error(
+        `Failed to evaluate incident recovery for project ${projectId}: ${err?.message || err}`,
+      );
     }
   }
 }

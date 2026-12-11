@@ -6,7 +6,8 @@ import { AiDiagnosisService } from './ai-diagnosis.service';
 import { GithubService } from '../github/github.service';
 import { GithubAppService } from '../github/github-app.service';
 import { GithubTargetContext } from '../github/github.types';
-import { Incident } from '@prisma/client';
+import { NotificationEngineService } from '../notifications/notification-engine.service';
+import { Incident, IncidentStatus } from '@prisma/client';
 import { DiagnosisResult, SpanTree, CriticalFailurePath } from '@tracepulse/shared';
 
 export interface StandaloneTraceDiagnosis {
@@ -28,6 +29,7 @@ export class RcaService {
     private readonly aiDiagnosisService: AiDiagnosisService,
     private readonly githubService: GithubService,
     private readonly githubAppService: GithubAppService,
+    private readonly notificationEngine: NotificationEngineService,
   ) {}
 
   /**
@@ -166,17 +168,37 @@ Traffic volume or error rate spiked beyond safe operating bounds. ClickHouse rec
 2. Check upstream load balancer and container CPU/memory resource utilization.
 3. Review application error logs during the incident window.`;
 
-      return this.prisma.incident.update({
+      const fallbackSeverity = this.notificationEngine.deriveIncidentSeverity(
+        incident,
+      );
+
+      const updatedFallback = await this.prisma.incident.update({
         where: { id: incident.id },
         data: {
           rootCauseMarkdown: fallbackReport,
+          severity: fallbackSeverity,
           suspectCommitSha: suspectCommit?.sha || incident.suspectCommitSha,
           suspectCommitMessage: suspectCommit?.message || incident.suspectCommitMessage,
           suspectCommitAuthor: suspectCommit?.author || incident.suspectCommitAuthor,
           suspectCommitUrl: suspectCommit?.url || incident.suspectCommitUrl,
           updatedAt: new Date(),
         },
+        include: {
+          project: {
+            select: { id: true, name: true, slug: true },
+          },
+        },
       });
+
+      void this.notificationEngine
+        .dispatchIncidentOpenedAlert(updatedFallback, fallbackSeverity)
+        .catch((err) =>
+          this.logger.error(
+            `Failed to dispatch incident alert for ${incident.id}: ${err?.message || err}`,
+          ),
+        );
+
+      return updatedFallback;
     }
 
     // Fetch spans for trace
@@ -204,12 +226,18 @@ Traffic volume or error rate spiked beyond safe operating bounds. ClickHouse rec
       suspectCommit: suspectCommit || undefined,
     });
 
+    const resolvedSeverity = this.notificationEngine.deriveIncidentSeverity(
+      incident,
+      diagnosis.severity,
+    );
+
     const updated = await this.prisma.incident.update({
       where: { id: incident.id },
       data: {
         traceId,
         rootCauseMarkdown: diagnosis.markdown,
         summary: diagnosis.summary || incident.summary,
+        severity: resolvedSeverity,
         status: incident.status === 'OPEN' ? 'INVESTIGATING' : incident.status,
         suspectCommitSha: suspectCommit?.sha || incident.suspectCommitSha,
         suspectCommitMessage: suspectCommit?.message || incident.suspectCommitMessage,
@@ -227,6 +255,14 @@ Traffic volume or error rate spiked beyond safe operating bounds. ClickHouse rec
     this.logger.log(
       `Successfully updated incident ${incident.id} with AI post-mortem (provider: ${diagnosis.provider}, severity: ${diagnosis.severity}).`,
     );
+
+    void this.notificationEngine
+      .dispatchIncidentOpenedAlert(updated, resolvedSeverity)
+      .catch((err) =>
+        this.logger.error(
+          `Failed to dispatch incident alert for ${incident.id}: ${err?.message || err}`,
+        ),
+      );
 
     return updated;
   }
@@ -383,6 +419,56 @@ Traffic volume or error rate spiked beyond safe operating bounds. ClickHouse rec
     this.logger.log(
       `Successfully created GitHub Issue #${issue.number} for incident ${incident.id}: ${issue.htmlUrl}`,
     );
+
+    return updated;
+  }
+
+  /**
+   * Transitions an incident's lifecycle status and dispatches a resolved alert when resolved.
+   */
+  async updateIncidentStatus(
+    incidentId: string,
+    status: IncidentStatus,
+  ): Promise<Incident> {
+    const existing = await this.prisma.incident.findUnique({
+      where: { id: incidentId },
+    });
+
+    if (!existing) {
+      throw new NotFoundException(`Incident with ID "${incidentId}" not found.`);
+    }
+
+    const isResolving = status === IncidentStatus.RESOLVED;
+    const isReopening =
+      status === IncidentStatus.OPEN || status === IncidentStatus.INVESTIGATING;
+
+    const updated = await this.prisma.incident.update({
+      where: { id: incidentId },
+      data: {
+        status,
+        ...(isResolving
+          ? { resolvedAt: existing.resolvedAt || new Date() }
+          : isReopening
+            ? { resolvedAt: null, resolvedAlertDispatchedAt: null }
+            : {}),
+        updatedAt: new Date(),
+      },
+      include: {
+        project: {
+          select: { id: true, name: true, slug: true },
+        },
+      },
+    });
+
+    if (isResolving && existing.status !== IncidentStatus.RESOLVED) {
+      void this.notificationEngine
+        .dispatchIncidentResolvedAlert(updated)
+        .catch((err) =>
+          this.logger.error(
+            `Failed to dispatch resolved alert for incident ${incidentId}: ${err?.message || err}`,
+          ),
+        );
+    }
 
     return updated;
   }

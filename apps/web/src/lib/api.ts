@@ -10,6 +10,14 @@ import type {
   User,
   ProjectItem,
   ApiKeyItem,
+  NotificationChannelItem,
+  TestNotificationChannelResult,
+  AlertSeverity,
+  IncidentStatus,
+  InAppNotificationItem,
+  InAppNotificationsResponse,
+  SlackIntegrationStatus,
+  SlackWorkspaceChannel,
 } from './types';
 
 const API_BASE_URL =
@@ -131,6 +139,19 @@ class ApiClient {
     return this.request<Incident>(`/incidents/${id}/github-issue`, {
       method: 'POST',
       body: JSON.stringify({}),
+    });
+  }
+
+  /**
+   * Transitions an incident status (e.g., RESOLVED or reopening)
+   */
+  async updateIncidentStatus(
+    id: string,
+    status: IncidentStatus,
+  ): Promise<Incident> {
+    return this.request<Incident>(`/v1/incidents/${encodeURIComponent(id)}/status`, {
+      method: 'PATCH',
+      body: JSON.stringify({ status }),
     });
   }
 
@@ -449,6 +470,168 @@ class ApiClient {
       method: 'POST',
       body: JSON.stringify(data),
     });
+  }
+
+  // ==========================================
+  // Slack Integration APIs
+  // ==========================================
+
+  /**
+   * Retrieves Slack OAuth status, connected workspace, and configured channels
+   */
+  async getSlackStatus(projectId?: string): Promise<SlackIntegrationStatus> {
+    const query = projectId ? `?projectId=${encodeURIComponent(projectId)}` : '';
+    return this.request<SlackIntegrationStatus>(`/v1/integrations/slack/status${query}`);
+  }
+
+  /**
+   * Generates a 1-click Slack OAuth v2 authorization URL for a project
+   */
+  async getSlackOAuthUrl(
+    projectId?: string,
+    mode?: 'bot' | 'webhook',
+  ): Promise<{ url: string }> {
+    const params = new URLSearchParams();
+    if (projectId) params.set('projectId', projectId);
+    if (mode) params.set('mode', mode);
+    const query = params.toString();
+    return this.request<{ url: string }>(
+      `/v1/integrations/slack/oauth/url${query ? `?${query}` : ''}`,
+    );
+  }
+
+  /**
+   * Lists public & private Slack channels from the connected workspace
+   */
+  async getSlackWorkspaceChannels(projectId: string): Promise<{
+    teamName: string;
+    channels: SlackWorkspaceChannel[];
+  }> {
+    return this.request(
+      `/v1/integrations/slack/channels?projectId=${encodeURIComponent(projectId)}`,
+    );
+  }
+
+  /**
+   * Disconnects the Slack workspace OAuth installation from a project
+   */
+  async disconnectSlack(projectId: string): Promise<{ disconnected: boolean; projectId: string }> {
+    return this.request('/v1/integrations/slack/disconnect', {
+      method: 'POST',
+      body: JSON.stringify({ projectId }),
+    });
+  }
+
+  /**
+   * Lists Slack channels configured for a project
+   */
+  async getSlackChannels(projectId?: string): Promise<{
+    projectId: string | null;
+    channels: NotificationChannelItem[];
+  }> {
+    const query = projectId ? `?projectId=${encodeURIComponent(projectId)}` : '';
+    return this.request(`/v1/integrations/slack${query}`);
+  }
+
+  /**
+   * Adds a new Slack alert channel (connected workspace channel or webhook URL fallback)
+   */
+  async createSlackChannel(data: {
+    projectId: string;
+    name?: string;
+    slackChannelId?: string;
+    slackChannelName?: string;
+    webhookUrl?: string;
+    isEnabled?: boolean;
+    minSeverity?: AlertSeverity;
+    alertOnOpen?: boolean;
+    alertOnResolve?: boolean;
+  }): Promise<{ channel: NotificationChannelItem }> {
+    return this.request('/v1/integrations/slack', {
+      method: 'POST',
+      body: JSON.stringify(data),
+    });
+  }
+
+  /**
+   * Updates an existing Slack webhook channel configuration
+   */
+  async updateSlackChannel(
+    channelId: string,
+    data: {
+      name?: string;
+      webhookUrl?: string;
+      isEnabled?: boolean;
+      minSeverity?: AlertSeverity;
+      alertOnOpen?: boolean;
+      alertOnResolve?: boolean;
+    },
+  ): Promise<{ channel: NotificationChannelItem }> {
+    return this.request(`/v1/integrations/slack/${encodeURIComponent(channelId)}`, {
+      method: 'PATCH',
+      body: JSON.stringify(data),
+    });
+  }
+
+  /**
+   * Deletes a Slack webhook channel integration
+   */
+  async deleteSlackChannel(channelId: string): Promise<{ deleted: boolean; id: string }> {
+    return this.request(`/v1/integrations/slack/${encodeURIComponent(channelId)}`, {
+      method: 'DELETE',
+    });
+  }
+
+  /**
+   * Sends a test Slack Block Kit message to verify webhook connectivity
+   */
+  async testSlackChannel(channelId: string): Promise<TestNotificationChannelResult> {
+    return this.request(`/v1/integrations/slack/${encodeURIComponent(channelId)}/test`, {
+      method: 'POST',
+    });
+  }
+
+  // ==========================================
+  // In-App Notifications APIs
+  // ==========================================
+
+  /**
+   * Lists in-app notifications and unread count for the active project
+   */
+  async getNotifications(
+    projectId?: string,
+    unreadOnly = false,
+    limit = 25,
+  ): Promise<InAppNotificationsResponse> {
+    const params = new URLSearchParams({ limit: String(limit) });
+    if (projectId) params.set('projectId', projectId);
+    if (unreadOnly) params.set('unreadOnly', 'true');
+    return this.request<InAppNotificationsResponse>(
+      `/v1/notifications?${params.toString()}`,
+    );
+  }
+
+  /**
+   * Marks a single in-app notification as read
+   */
+  async markNotificationRead(id: string): Promise<InAppNotificationItem> {
+    return this.request<InAppNotificationItem>(
+      `/v1/notifications/${encodeURIComponent(id)}/read`,
+      { method: 'PATCH' },
+    );
+  }
+
+  /**
+   * Marks all unread in-app notifications as read for a project
+   */
+  async markAllNotificationsRead(
+    projectId?: string,
+  ): Promise<{ updatedCount: number }> {
+    const query = projectId ? `?projectId=${encodeURIComponent(projectId)}` : '';
+    return this.request<{ updatedCount: number }>(
+      `/v1/notifications/read-all${query}`,
+      { method: 'POST', body: JSON.stringify({ projectId }) },
+    );
   }
 }
 

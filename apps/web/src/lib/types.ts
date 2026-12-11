@@ -39,7 +39,11 @@ export interface Incident {
   summary: string;
   rootCauseMarkdown: string | null;
   status: IncidentStatus;
+  severity?: AlertSeverity;
   resolvedAt: string | null;
+  alertDispatchedAt?: string | null;
+  resolvedAlertDispatchedAt?: string | null;
+  alertLastError?: string | null;
   createdAt: string;
   updatedAt: string;
   suspectCommitSha?: string | null;
@@ -191,5 +195,86 @@ export interface ProjectItem {
   };
   createdAt?: string;
   updatedAt?: string;
+}
+
+export type AlertSeverity = 'P1' | 'P2' | 'P3';
+
+export type NotificationChannelType = 'SLACK';
+
+export interface NotificationChannelItem {
+  id: string;
+  projectId: string;
+  type: NotificationChannelType;
+  deliveryMode: 'OAUTH_BOT' | 'WEBHOOK';
+  name: string;
+  webhookUrlMasked: string | null;
+  slackChannelId: string | null;
+  slackChannelName: string | null;
+  isEnabled: boolean;
+  minSeverity: AlertSeverity;
+  alertOnOpen: boolean;
+  alertOnResolve: boolean;
+  lastTriggeredAt: string | null;
+  lastError: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SlackInstallationSummary {
+  id: string;
+  teamId: string;
+  teamName: string;
+  botUserId?: string | null;
+  createdAt?: string;
+}
+
+export interface SlackWorkspaceChannel {
+  id: string;
+  name: string;
+  isPrivate: boolean;
+  isMember: boolean;
+  numMembers: number;
+}
+
+export interface SlackIntegrationStatus {
+  isOAuthConfigured: boolean;
+  oauthModes?: {
+    bot: boolean;
+    webhook: boolean;
+  };
+  project: {
+    id: string;
+    name: string;
+    slug: string;
+    slackInstallation?: SlackInstallationSummary | null;
+  } | null;
+  channels: NotificationChannelItem[];
+}
+
+export interface TestNotificationChannelResult {
+  success: boolean;
+  testedAt: string;
+  error?: string;
+  channel: NotificationChannelItem;
+}
+
+export interface InAppNotificationItem {
+  id: string;
+  projectId: string;
+  incidentId: string | null;
+  eventType: 'INCIDENT_OPENED' | 'INCIDENT_RESOLVED' | 'TEST' | string;
+  severity: AlertSeverity;
+  title: string;
+  summary: string;
+  serviceName: string | null;
+  traceId: string | null;
+  isRead: boolean;
+  readAt: string | null;
+  createdAt: string;
+}
+
+export interface InAppNotificationsResponse {
+  notifications: InAppNotificationItem[];
+  unreadCount: number;
 }
 

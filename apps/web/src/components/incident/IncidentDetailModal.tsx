@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import {
   AlertTriangle,
   ArrowUpRight,
+  Bell,
   Bot,
   Calendar,
   CheckCircle2,
@@ -13,6 +14,7 @@ import {
   Github,
   Layers,
   RefreshCw,
+  RotateCcw,
   Sparkles,
 } from 'lucide-react';
 import type { Incident } from '@/lib/types';
@@ -40,6 +42,7 @@ export function IncidentDetailModal({
 }: IncidentDetailModalProps) {
   const [isDiagnosing, setIsDiagnosing] = useState(false);
   const [isCreatingIssue, setIsCreatingIssue] = useState(false);
+  const [isUpdatingStatus, setIsUpdatingStatus] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   if (!incident) return null;
@@ -71,6 +74,22 @@ export function IncidentDetailModal({
       setErrorMsg(err?.message || 'Failed to create GitHub issue.');
     } finally {
       setIsCreatingIssue(false);
+    }
+  };
+
+  const handleToggleResolve = async () => {
+    const nextStatus = incident.status === 'RESOLVED' ? 'OPEN' : 'RESOLVED';
+    try {
+      setIsUpdatingStatus(true);
+      setErrorMsg(null);
+      const updated = await api.updateIncidentStatus(incident.id, nextStatus);
+      if (onIncidentUpdated) {
+        onIncidentUpdated(updated);
+      }
+    } catch (err: any) {
+      setErrorMsg(err?.message || 'Failed to update incident status.');
+    } finally {
+      setIsUpdatingStatus(false);
     }
   };
 
@@ -229,6 +248,22 @@ export function IncidentDetailModal({
             )}
 
             <Button
+              variant="outline"
+              size="sm"
+              isLoading={isUpdatingStatus}
+              onClick={handleToggleResolve}
+              leftIcon={
+                incident.status === 'RESOLVED' ? (
+                  <RotateCcw className="h-3.5 w-3.5 text-amber-400" />
+                ) : (
+                  <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
+                )
+              }
+            >
+              {incident.status === 'RESOLVED' ? 'Reopen' : 'Resolve'}
+            </Button>
+
+            <Button
               variant="primary"
               size="sm"
               isLoading={isDiagnosing}
@@ -239,6 +274,29 @@ export function IncidentDetailModal({
             </Button>
           </div>
         </div>
+
+        {(incident.alertDispatchedAt ||
+          incident.resolvedAlertDispatchedAt ||
+          incident.alertLastError) && (
+          <div className="flex flex-wrap items-center gap-3 px-3 py-2 rounded-lg bg-secondary/40 border border-border/70 text-[11px]">
+            <Bell className="h-3.5 w-3.5 text-primary shrink-0" />
+            {incident.alertDispatchedAt && (
+              <span className="text-emerald-400 font-medium">
+                Alert dispatched {timeAgo(incident.alertDispatchedAt)}
+              </span>
+            )}
+            {incident.resolvedAlertDispatchedAt && (
+              <span className="text-emerald-400 font-medium">
+                • Resolution alert sent {timeAgo(incident.resolvedAlertDispatchedAt)}
+              </span>
+            )}
+            {incident.alertLastError && (
+              <span className="text-destructive font-medium">
+                • Delivery warning: {incident.alertLastError}
+              </span>
+            )}
+          </div>
+        )}
 
         {errorMsg && (
           <div className="p-3 rounded-lg bg-destructive/10 border border-destructive/30 text-destructive text-xs">

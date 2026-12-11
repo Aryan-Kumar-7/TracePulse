@@ -29,6 +29,7 @@ import type {
 } from '@/lib/types';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/card';
+import { SlackIntegrationCard } from '@/components/integrations/SlackIntegrationCard';
 
 function IntegrationsContent() {
   const searchParams = useSearchParams();
@@ -618,6 +619,12 @@ function IntegrationsContent() {
             </div>
           )}
         </Card>
+
+        {/* Slack Incoming Webhooks Integration Card */}
+        <SlackIntegrationCard
+          projectId={currentProjectId}
+          projectName={status?.project?.name || activeProject?.name}
+        />
       </main>
     </div>
   );

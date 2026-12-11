@@ -1,6 +1,8 @@
 import {
+  Body,
   Controller,
   Get,
+  Patch,
   Post,
   Param,
   Query,
@@ -10,11 +12,17 @@ import {
   HttpStatus,
   UseGuards,
 } from '@nestjs/common';
+import { IsEnum } from 'class-validator';
 import { PrismaService } from '../prisma/prisma.service';
 import { RcaService } from './rca.service';
 import { IncidentStatus } from '@prisma/client';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
+
+class UpdateIncidentStatusDto {
+  @IsEnum(IncidentStatus)
+  status!: IncidentStatus;
+}
 
 @Controller(['incidents', 'v1/incidents'])
 @UseGuards(JwtAuthGuard)
@@ -146,5 +154,18 @@ export class IncidentsController {
   ) {
     await this.verifyIncidentOwnership(id, user.id);
     return this.rcaService.createGithubIssue(id);
+  }
+
+  /**
+   * Updates an incident's status (e.g. marking it RESOLVED or reopening it).
+   */
+  @Patch(':id/status')
+  async updateIncidentStatus(
+    @CurrentUser() user: any,
+    @Param('id') id: string,
+    @Body() dto: UpdateIncidentStatusDto,
+  ) {
+    await this.verifyIncidentOwnership(id, user.id);
+    return this.rcaService.updateIncidentStatus(id, dto.status);
   }
 }

@@ -25,6 +25,7 @@ describe('IncidentsController', () => {
     mockRcaService = {
       diagnoseIncident: vi.fn(),
       createGithubIssue: vi.fn(),
+      updateIncidentStatus: vi.fn(),
     };
 
     controller = new IncidentsController(mockPrisma, mockRcaService);
@@ -135,5 +136,31 @@ describe('IncidentsController', () => {
     mockRcaService.createGithubIssue.mockResolvedValueOnce({ id: 'inc-1' });
     await controller.createGithubIssue(user1, 'inc-1');
     expect(mockRcaService.createGithubIssue).toHaveBeenCalledWith('inc-1');
+
+    mockPrisma.incident.findUnique.mockResolvedValueOnce({
+      id: 'inc-2',
+      project: { id: 'proj-2', ownerId: 'user-2' },
+    });
+    await expect(
+      controller.updateIncidentStatus(user1, 'inc-2', { status: 'RESOLVED' }),
+    ).rejects.toThrow(ForbiddenException);
+    expect(mockRcaService.updateIncidentStatus).not.toHaveBeenCalled();
+
+    mockPrisma.incident.findUnique.mockResolvedValueOnce({
+      id: 'inc-1',
+      project: { id: 'proj-1', ownerId: 'user-1' },
+    });
+    mockRcaService.updateIncidentStatus.mockResolvedValueOnce({
+      id: 'inc-1',
+      status: 'RESOLVED',
+    });
+    const updated = await controller.updateIncidentStatus(user1, 'inc-1', {
+      status: 'RESOLVED',
+    });
+    expect(updated.status).toBe('RESOLVED');
+    expect(mockRcaService.updateIncidentStatus).toHaveBeenCalledWith(
+      'inc-1',
+      'RESOLVED',
+    );
   });
 });

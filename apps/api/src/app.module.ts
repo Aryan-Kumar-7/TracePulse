@@ -13,6 +13,8 @@ import { GithubModule } from './github/github.module';
 import { AuthModule } from './auth/auth.module';
 import { ProjectsModule } from './projects/projects.module';
 import { UsersModule } from './users/users.module';
+import { NotificationsModule } from './notifications/notifications.module';
+import { SlackModule } from './slack/slack.module';
 
 @Module({
   imports: [
@@ -33,6 +35,8 @@ import { UsersModule } from './users/users.module';
     AnomalyModule,
     RcaModule,
     GithubModule,
+    NotificationsModule,
+    SlackModule,
   ],
 })
 export class AppModule {}

@@ -7,6 +7,7 @@ import {
   AlertTriangle,
   ArrowRight,
   ArrowUpRight,
+  Bell,
   Bot,
   Calendar,
   Check,
@@ -63,6 +64,7 @@ export function IncidentList({
   const [isScanning, setIsScanning] = useState(false);
   const [isDiagnosing, setIsDiagnosing] = useState(false);
   const [isCreatingIssue, setIsCreatingIssue] = useState(false);
+  const [isUpdatingStatus, setIsUpdatingStatus] = useState(false);
   const [scanMessage, setScanMessage] = useState<string | null>(null);
   const [diagnoseError, setDiagnoseError] = useState<string | null>(null);
   const [copiedId, setCopiedId] = useState(false);
@@ -106,6 +108,21 @@ export function IncidentList({
       setDiagnoseError(err?.message || 'Failed to create GitHub issue.');
     } finally {
       setIsCreatingIssue(false);
+    }
+  };
+
+  const handleToggleResolve = async (incident: Incident) => {
+    const nextStatus: IncidentStatus =
+      incident.status === 'RESOLVED' ? 'OPEN' : 'RESOLVED';
+    try {
+      setIsUpdatingStatus(true);
+      setDiagnoseError(null);
+      await api.updateIncidentStatus(incident.id, nextStatus);
+      if (onRefresh) onRefresh();
+    } catch (err: any) {
+      setDiagnoseError(err?.message || 'Failed to update incident status.');
+    } finally {
+      setIsUpdatingStatus(false);
     }
   };
 
@@ -385,6 +402,24 @@ export function IncidentList({
                     )}
 
                     <Button
+                      variant="outline"
+                      size="sm"
+                      isLoading={isUpdatingStatus}
+                      onClick={() => handleToggleResolve(activeIncident)}
+                      leftIcon={
+                        activeIncident.status === 'RESOLVED' ? (
+                          <RotateCcw className="h-3.5 w-3.5 text-amber-400" />
+                        ) : (
+                          <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
+                        )
+                      }
+                    >
+                      {activeIncident.status === 'RESOLVED'
+                        ? 'Reopen'
+                        : 'Resolve'}
+                    </Button>
+
+                    <Button
                       variant="primary"
                       size="sm"
                       isLoading={isDiagnosing}
@@ -395,6 +430,30 @@ export function IncidentList({
                     </Button>
                   </div>
                 </div>
+
+                {/* Alert Delivery Status Strip */}
+                {(activeIncident.alertDispatchedAt ||
+                  activeIncident.resolvedAlertDispatchedAt ||
+                  activeIncident.alertLastError) && (
+                  <div className="flex flex-wrap items-center gap-3 px-3 py-2 rounded-lg bg-secondary/40 border border-border/70 text-[11px]">
+                    <Bell className="h-3.5 w-3.5 text-primary shrink-0" />
+                    {activeIncident.alertDispatchedAt && (
+                      <span className="text-emerald-400 font-medium">
+                        Alert dispatched {timeAgo(activeIncident.alertDispatchedAt)}
+                      </span>
+                    )}
+                    {activeIncident.resolvedAlertDispatchedAt && (
+                      <span className="text-emerald-400 font-medium">
+                        • Resolution alert sent {timeAgo(activeIncident.resolvedAlertDispatchedAt)}
+                      </span>
+                    )}
+                    {activeIncident.alertLastError && (
+                      <span className="text-destructive font-medium">
+                        • Delivery warning: {activeIncident.alertLastError}
+                      </span>
+                    )}
+                  </div>
+                )}
 
                 {/* Metric Strip */}
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 p-3.5 rounded-xl bg-secondary/50 border border-border/80 font-sans text-xs">

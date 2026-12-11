@@ -26,6 +26,16 @@ enum AlertStatus {
   FIRING
 }
 
+enum NotificationChannelType {
+  SLACK
+}
+
+enum AlertSeverity {
+  P1
+  P2
+  P3
+}
+
 model User {
   id           String    @id @default(uuid())
   email        String    @unique
@@ -50,12 +60,17 @@ model Project {
   apiKeys              ApiKey[]
   incidents            Incident[]
   alertRules           AlertRule[]
+  notificationChannels NotificationChannel[]
+  inAppNotifications   InAppNotification[]
   // GitHub 1-Click App Integration
   githubInstallationId Int?                @map("github_installation_id")
   githubInstallation   GithubInstallation? @relation(fields: [githubInstallationId], references: [installationId], onDelete: SetNull)
   githubRepoOwner      String?             @map("github_repo_owner")
   githubRepoName       String?             @map("github_repo_name")
   githubDefaultBranch  String?             @default("main") @map("github_default_branch")
+  // Slack 1-Click OAuth Integration
+  slackInstallationId  String?             @map("slack_installation_id")
+  slackInstallation    SlackInstallation?  @relation(fields: [slackInstallationId], references: [id], onDelete: SetNull)
   createdAt            DateTime            @default(now()) @map("created_at")
   updatedAt            DateTime            @updatedAt @map("updated_at")
 
@@ -73,6 +88,20 @@ model GithubInstallation {
   updatedAt      DateTime  @updatedAt @map("updated_at")
 
   @@map("github_installations")
+}
+
+model SlackInstallation {
+  id        String    @id @default(uuid())
+  teamId    String    @unique @map("team_id")
+  teamName  String    @map("team_name")
+  botToken  String    @map("bot_token")
+  botUserId String?   @map("bot_user_id")
+  scope     String?
+  projects  Project[]
+  createdAt DateTime  @default(now()) @map("created_at")
+  updatedAt DateTime  @updatedAt @map("updated_at")
+
+  @@map("slack_installations")
 }
 
 model ApiKey {
@@ -100,9 +129,15 @@ model Incident {
   summary             String
   rootCauseMarkdown   String?        @map("root_cause_markdown")
   status              IncidentStatus @default(OPEN)
+  severity            AlertSeverity  @default(P2)
   resolvedAt          DateTime?      @map("resolved_at")
+  alertDispatchedAt   DateTime?      @map("alert_dispatched_at")
+  resolvedAlertDispatchedAt DateTime? @map("resolved_alert_dispatched_at")
+  alertLastError      String?        @map("alert_last_error")
+  slackMessageRefs    Json?          @map("slack_message_refs")
   createdAt           DateTime       @default(now()) @map("created_at")
   updatedAt           DateTime       @updatedAt @map("updated_at")
+  inAppNotifications  InAppNotification[]
 
   // GitHub Integration (v2.0)
   suspectCommitSha     String?   @map("suspect_commit_sha")
@@ -131,4 +166,46 @@ model AlertRule {
   updatedAt   DateTime    @updatedAt @map("updated_at")
 
   @@map("alert_rules")
+}
+
+model NotificationChannel {
+  id               String                  @id @default(uuid())
+  projectId        String                  @map("project_id")
+  project          Project                 @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  type             NotificationChannelType
+  name             String
+  webhookUrl       String?                 @map("webhook_url")
+  slackChannelId   String?                 @map("slack_channel_id")
+  slackChannelName String?                 @map("slack_channel_name")
+  isEnabled        Boolean                 @default(true) @map("is_enabled")
+  minSeverity     AlertSeverity           @default(P3) @map("min_severity")
+  alertOnOpen     Boolean                 @default(true) @map("alert_on_open")
+  alertOnResolve  Boolean                 @default(true) @map("alert_on_resolve")
+  lastTriggeredAt DateTime?               @map("last_triggered_at")
+  lastError       String?                 @map("last_error")
+  createdAt       DateTime                @default(now()) @map("created_at")
+  updatedAt       DateTime                @updatedAt @map("updated_at")
+
+  @@index([projectId, isEnabled])
+  @@map("notification_channels")
+}
+
+model InAppNotification {
+  id          String        @id @default(uuid())
+  projectId   String        @map("project_id")
+  project     Project       @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  incidentId  String?       @map("incident_id")
+  incident    Incident?     @relation(fields: [incidentId], references: [id], onDelete: SetNull)
+  eventType   String        @map("event_type")
+  severity    AlertSeverity @default(P2)
+  title       String
+  summary     String
+  serviceName String?       @map("service_name")
+  traceId     String?       @map("trace_id")
+  isRead      Boolean       @default(false) @map("is_read")
+  readAt      DateTime?     @map("read_at")
+  createdAt   DateTime      @default(now()) @map("created_at")
+
+  @@index([projectId, isRead, createdAt])
+  @@map("in_app_notifications")
 }

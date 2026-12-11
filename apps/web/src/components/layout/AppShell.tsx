@@ -40,6 +40,7 @@ import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/Button';
 import { Modal } from '@/components/ui/Modal';
 import { CommandPalette } from './CommandPalette';
+import { NotificationBell } from './NotificationBell';
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -158,7 +159,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const settingsItems = [
     { label: 'Project Settings', href: '/settings/project', icon: Settings },
     { label: 'Ingestion API Keys', href: '/settings/api-keys', icon: Key },
-    { label: 'GitHub Integrations', href: '/settings/integrations', icon: Github },
+    { label: 'Integrations', href: '/settings/integrations', icon: Github },
     { label: 'Team & Users', href: '/settings/users', icon: Users },
     { label: 'My Profile', href: '/settings/profile', icon: UserIcon },
   ];
@@ -430,6 +431,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 ⌘K
               </kbd>
             </button>
+
+            {/* In-App Notifications Bell */}
+            <NotificationBell />
 
             {/* Light / Dark Mode Toggle */}
             <Button

@@ -10,6 +10,7 @@ describe('RcaService', () => {
   let mockClickHouse: any;
   let spanTreeService: SpanTreeService;
   let aiDiagnosisService: AiDiagnosisService;
+  let mockNotificationEngine: any;
 
   const mockIncident = {
     id: 'inc-123',
@@ -69,6 +70,16 @@ describe('RcaService', () => {
       getInstallationAccessToken: vi.fn().mockResolvedValue('ghs_test_token'),
     };
 
+    mockNotificationEngine = {
+      deriveIncidentSeverity: vi.fn().mockReturnValue('P1'),
+      dispatchIncidentOpenedAlert: vi
+        .fn()
+        .mockResolvedValue({ dispatched: true, channelResults: [] }),
+      dispatchIncidentResolvedAlert: vi
+        .fn()
+        .mockResolvedValue({ dispatched: true, channelResults: [] }),
+    };
+
     rcaService = new RcaService(
       mockPrisma,
       mockClickHouse,
@@ -76,6 +87,7 @@ describe('RcaService', () => {
       aiDiagnosisService,
       mockGithubService,
       mockGithubAppService,
+      mockNotificationEngine,
     );
   });
 
@@ -127,6 +139,10 @@ describe('RcaService', () => {
     expect(updateCall.data.suspectCommitSha).toBe('abcd1234efgh5678');
     expect(updateCall.data.suspectCommitAuthor).toBe('Aryan Kumar');
     expect(updated.rootCauseMarkdown).toBeTruthy();
+    expect(mockNotificationEngine.dispatchIncidentOpenedAlert).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'inc-123' }),
+      'P1',
+    );
   });
 
   it('handles incidents without traceId by synthesizing metric fallback', async () => {
@@ -144,6 +160,7 @@ describe('RcaService', () => {
     const updateCall = mockPrisma.incident.update.mock.calls[0][0];
     expect(updateCall.data.rootCauseMarkdown).toContain('Incident Diagnostic Report');
     expect(updateCall.data.rootCauseMarkdown).toContain('order-service');
+    expect(mockNotificationEngine.dispatchIncidentOpenedAlert).toHaveBeenCalledTimes(1);
   });
 
   it('creates GitHub issue and persists issue URL on incident', async () => {
@@ -208,6 +225,25 @@ describe('RcaService', () => {
         repo: 'backend-api',
         branch: 'develop',
       }),
+    );
+  });
+
+  it('updateIncidentStatus resolves incident and dispatches resolved alert once', async () => {
+    mockPrisma.incident.findUnique.mockResolvedValue({
+      ...mockIncident,
+      status: 'INVESTIGATING',
+      resolvedAt: null,
+    });
+    mockPrisma.incident.update.mockImplementation((args: any) => ({
+      ...mockIncident,
+      ...args.data,
+    }));
+
+    const resolved = await rcaService.updateIncidentStatus('inc-123', 'RESOLVED');
+
+    expect(resolved.status).toBe('RESOLVED');
+    expect(mockNotificationEngine.dispatchIncidentResolvedAlert).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'inc-123', status: 'RESOLVED' }),
     );
   });
 });
