@@ -176,4 +176,38 @@ describe('RcaService', () => {
     expect(mockPrisma.incident.update).not.toHaveBeenCalled();
     expect(result.githubIssueNumber).toBe(88);
   });
+
+  it('passes project githubDefaultBranch to findSuspectCommit during diagnosis', async () => {
+    const branchIncident = {
+      ...mockIncident,
+      traceId: null,
+      project: {
+        id: 'proj-1',
+        name: 'TracePulse Core',
+        slug: 'default',
+        githubInstallationId: null,
+        githubRepoOwner: 'AcmeCorp',
+        githubRepoName: 'backend-api',
+        githubDefaultBranch: 'develop',
+      },
+    };
+    mockPrisma.incident.findUnique.mockResolvedValue(branchIncident);
+    mockPrisma.incident.update.mockImplementation((args: any) => ({
+      ...branchIncident,
+      ...args.data,
+    }));
+
+    await rcaService.diagnoseIncident('inc-123');
+
+    const mockGithubService = (rcaService as any).githubService;
+    expect(mockGithubService.findSuspectCommit).toHaveBeenCalledWith(
+      branchIncident.createdAt,
+      60,
+      expect.objectContaining({
+        owner: 'AcmeCorp',
+        repo: 'backend-api',
+        branch: 'develop',
+      }),
+    );
+  });
 });

@@ -48,5 +48,23 @@ export interface GithubTargetContext {
   token?: string;
   owner?: string;
   repo?: string;
+  branch?: string;
+}
+
+export interface GithubCommitFileChange {
+  filename: string;
+  status: string;
+  additions: number;
+  deletions: number;
+  changes: number;
+}
+
+export interface GithubCommitDetail extends GithubCommitSummary {
+  stats?: {
+    total: number;
+    additions: number;
+    deletions: number;
+  };
+  files: GithubCommitFileChange[];
 }
 

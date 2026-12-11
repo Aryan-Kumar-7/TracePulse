@@ -5,14 +5,19 @@ import {
   Param,
   Query,
   NotFoundException,
+  ForbiddenException,
   HttpCode,
   HttpStatus,
+  UseGuards,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { RcaService } from './rca.service';
 import { IncidentStatus } from '@prisma/client';
+import { JwtAuthGuard } from '../auth/jwt-auth.guard';
+import { CurrentUser } from '../auth/current-user.decorator';
 
 @Controller(['incidents', 'v1/incidents'])
+@UseGuards(JwtAuthGuard)
 export class IncidentsController {
   constructor(
     private readonly prisma: PrismaService,
@@ -20,15 +25,65 @@ export class IncidentsController {
   ) {}
 
   /**
-   * Lists recent incidents with optional status and service filters.
+   * Verifies that an incident exists and belongs to a project owned by the user.
+   */
+  private async verifyIncidentOwnership(incidentId: string, userId: string) {
+    const incident = await this.prisma.incident.findUnique({
+      where: { id: incidentId },
+      include: {
+        project: {
+          select: { id: true, name: true, slug: true, ownerId: true },
+        },
+      },
+    });
+
+    if (!incident) {
+      throw new NotFoundException(`Incident with ID "${incidentId}" was not found.`);
+    }
+
+    if (incident.project?.ownerId !== userId) {
+      throw new ForbiddenException(
+        'You do not have permission to access this incident.',
+      );
+    }
+
+    return incident;
+  }
+
+  /**
+   * Lists recent incidents scoped to projects owned by the authenticated user.
    */
   @Get()
   async listIncidents(
+    @CurrentUser() user: any,
+    @Query('projectId') projectId?: string,
     @Query('status') status?: string,
     @Query('serviceName') serviceName?: string,
     @Query('limit') limit?: string,
   ) {
     const where: any = {};
+
+    if (projectId) {
+      const project = await this.prisma.project.findUnique({
+        where: { id: projectId },
+        select: { id: true, ownerId: true },
+      });
+
+      if (!project) {
+        throw new NotFoundException(`Project with ID "${projectId}" not found.`);
+      }
+
+      if (project.ownerId !== user.id) {
+        throw new ForbiddenException(
+          'You do not have permission to view incidents for this project.',
+        );
+      }
+
+      where.projectId = projectId;
+    } else {
+      where.project = { ownerId: user.id };
+    }
+
     if (status && Object.values(IncidentStatus).includes(status as IncidentStatus)) {
       where.status = status as IncidentStatus;
     }
@@ -54,21 +109,16 @@ export class IncidentsController {
    * Fetches a single incident with its complete AI post-mortem report.
    */
   @Get(':id')
-  async getIncident(@Param('id') id: string) {
-    const incident = await this.prisma.incident.findUnique({
-      where: { id },
-      include: {
-        project: {
-          select: { id: true, name: true, slug: true },
-        },
-      },
-    });
-
-    if (!incident) {
-      throw new NotFoundException(`Incident with ID "${id}" was not found.`);
-    }
-
-    return incident;
+  async getIncident(
+    @CurrentUser() user: any,
+    @Param('id') id: string,
+  ) {
+    const incident = await this.verifyIncidentOwnership(id, user.id);
+    const { ownerId: _ownerId, ...publicProject } = incident.project;
+    return {
+      ...incident,
+      project: publicProject,
+    };
   }
 
   /**
@@ -77,9 +127,11 @@ export class IncidentsController {
   @Post(':id/diagnose')
   @HttpCode(HttpStatus.OK)
   async diagnoseIncident(
+    @CurrentUser() user: any,
     @Param('id') id: string,
     @Query('traceId') traceId?: string,
   ) {
+    await this.verifyIncidentOwnership(id, user.id);
     return this.rcaService.diagnoseIncident(id, traceId);
   }
 
@@ -88,7 +140,11 @@ export class IncidentsController {
    */
   @Post(':id/github-issue')
   @HttpCode(HttpStatus.OK)
-  async createGithubIssue(@Param('id') id: string) {
+  async createGithubIssue(
+    @CurrentUser() user: any,
+    @Param('id') id: string,
+  ) {
+    await this.verifyIncidentOwnership(id, user.id);
     return this.rcaService.createGithubIssue(id);
   }
 }

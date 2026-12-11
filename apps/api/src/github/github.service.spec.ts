@@ -154,4 +154,73 @@ describe('GithubService', () => {
       }),
     ).rejects.toThrow('GitHub integration is not configured');
   });
+
+  it('should use targetContext.branch when finding suspect commits', async () => {
+    const incidentTime = new Date('2026-11-28T19:30:00Z');
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: vi.fn().mockResolvedValue([
+        {
+          sha: 'devsha9999999',
+          commit: {
+            message: 'chore: bump timeout',
+            author: { name: 'Dev', date: '2026-11-28T19:20:00Z' },
+          },
+          html_url: 'https://github.com/Org/App/commit/devsha9999999',
+        },
+      ]),
+    } as any);
+
+    const suspect = await service.findSuspectCommit(incidentTime, 60, {
+      owner: 'Org',
+      repo: 'App',
+      token: 'ghs_inst_token',
+      branch: 'release/v2',
+    });
+
+    expect(suspect?.sha).toBe('devsha9999999');
+    const [calledUrl, calledInit] = (global.fetch as any).mock.calls[0];
+    expect(calledUrl).toContain('/repos/Org/App/commits?');
+    expect(calledUrl).toContain('sha=release%2Fv2');
+    expect(calledInit.headers.Authorization).toBe('Bearer ghs_inst_token');
+  });
+
+  it('should fetch commit details including changed files summary', async () => {
+    global.fetch = vi.fn().mockResolvedValue({
+      ok: true,
+      status: 200,
+      json: vi.fn().mockResolvedValue({
+        sha: 'abc123456',
+        commit: {
+          message: 'fix: retry logic\n\nMore details',
+          author: { name: 'Alice', email: 'alice@example.com', date: '2026-11-28T19:00:00Z' },
+        },
+        author: { login: 'alice' },
+        html_url: 'https://github.com/Org/App/commit/abc123456',
+        stats: { total: 10, additions: 7, deletions: 3 },
+        files: [
+          {
+            filename: 'src/retry.ts',
+            status: 'modified',
+            additions: 7,
+            deletions: 3,
+            changes: 10,
+          },
+        ],
+      }),
+    } as any);
+
+    const detail = await service.getCommitDetails('abc123456', {
+      owner: 'Org',
+      repo: 'App',
+      token: 'ghs_inst_token',
+    });
+
+    expect(detail).not.toBeNull();
+    expect(detail?.shortSha).toBe('abc1234');
+    expect(detail?.stats?.additions).toBe(7);
+    expect(detail?.files).toHaveLength(1);
+    expect(detail?.files[0].filename).toBe('src/retry.ts');
+  });
 });

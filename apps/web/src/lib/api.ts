@@ -6,6 +6,7 @@ import type {
   TraceTreeResponse,
   GithubIntegrationStatus,
   GithubRepository,
+  GithubCommitsResponse,
   User,
   ProjectItem,
   ApiKeyItem,
@@ -90,11 +91,13 @@ class ApiClient {
    * List recent incidents with optional status or service filter
    */
   async getIncidents(params?: {
+    projectId?: string;
     status?: string;
     serviceName?: string;
     limit?: number;
   }): Promise<Incident[]> {
     const searchParams = new URLSearchParams();
+    if (params?.projectId) searchParams.set('projectId', params.projectId);
     if (params?.status) searchParams.set('status', params.status);
     if (params?.serviceName) searchParams.set('serviceName', params.serviceName);
     if (params?.limit) searchParams.set('limit', String(params.limit));
@@ -171,14 +174,18 @@ class ApiClient {
   /**
    * Completes GitHub App installation callback
    */
-  async installGithubApp(installationId: number, projectId?: string): Promise<{
+  async installGithubApp(
+    installationId: number,
+    projectId?: string,
+    state?: string,
+  ): Promise<{
     installation: any;
     repositories: GithubRepository[];
     project: any;
   }> {
     return this.request('/integrations/github/install', {
       method: 'POST',
-      body: JSON.stringify({ installationId, projectId }),
+      body: JSON.stringify({ installationId, projectId, state }),
     });
   }
 
@@ -203,11 +210,30 @@ class ApiClient {
     projectId: string,
     repoOwner: string,
     repoName: string,
+    defaultBranch?: string,
   ): Promise<any> {
     return this.request('/integrations/github/link-repo', {
       method: 'PUT',
-      body: JSON.stringify({ projectId, repoOwner, repoName }),
+      body: JSON.stringify({ projectId, repoOwner, repoName, defaultBranch }),
     });
+  }
+
+  /**
+   * Fetches recent commits on the linked repository & branch
+   */
+  async getGithubCommits(
+    projectId: string,
+    branch?: string,
+    limit = 10,
+  ): Promise<GithubCommitsResponse> {
+    const params = new URLSearchParams({
+      projectId,
+      limit: String(limit),
+    });
+    if (branch) params.set('branch', branch);
+    return this.request<GithubCommitsResponse>(
+      `/v1/integrations/github/commits?${params.toString()}`,
+    );
   }
 
   /**

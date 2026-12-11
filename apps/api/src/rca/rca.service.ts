@@ -39,7 +39,9 @@ export class RcaService {
     githubInstallationId?: number | null;
     githubRepoOwner?: string | null;
     githubRepoName?: string | null;
+    githubDefaultBranch?: string | null;
   } | null): Promise<GithubTargetContext> {
+    const branch = project?.githubDefaultBranch || 'main';
     if (project?.githubInstallationId && this.githubAppService.isAppConfigured()) {
       try {
         const token = await this.githubAppService.getInstallationAccessToken(
@@ -49,6 +51,7 @@ export class RcaService {
           token,
           owner: project.githubRepoOwner || undefined,
           repo: project.githubRepoName || undefined,
+          branch,
         };
       } catch (err: any) {
         this.logger.warn(
@@ -60,6 +63,7 @@ export class RcaService {
     return {
       owner: project?.githubRepoOwner || undefined,
       repo: project?.githubRepoName || undefined,
+      branch,
     };
   }
 
@@ -83,6 +87,7 @@ export class RcaService {
             githubInstallationId: true,
             githubRepoOwner: true,
             githubRepoName: true,
+            githubDefaultBranch: true,
           },
         },
       },
@@ -277,6 +282,7 @@ Traffic volume or error rate spiked beyond safe operating bounds. ClickHouse rec
             githubInstallationId: true,
             githubRepoOwner: true,
             githubRepoName: true,
+            githubDefaultBranch: true,
           },
         },
       },
@@ -324,8 +330,9 @@ Traffic volume or error rate spiked beyond safe operating bounds. ClickHouse rec
     body += `| **P99 Latency** | **${incident.p99LatencyMs}ms** |\n\n`;
 
     if (incident.suspectCommitSha) {
+      const targetBranch = incident.project?.githubDefaultBranch || 'main';
       body += `### 🔍 Correlated Suspect Commit\n`;
-      body += `*Pushed to \`main\` in the 60-minute window prior to incident breach:*\n`;
+      body += `*Pushed to \`${targetBranch}\` in the 60-minute window prior to incident breach:*\n`;
       body += `- **Commit:** [\`${incident.suspectCommitSha.slice(0, 7)}\`](${incident.suspectCommitUrl})\n`;
       body += `- **Author:** ${incident.suspectCommitAuthor || 'Unknown'}\n`;
       body += `- **Message:** "${incident.suspectCommitMessage || 'No commit message'}"\n\n`;

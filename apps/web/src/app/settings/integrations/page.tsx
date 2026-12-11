@@ -1,6 +1,6 @@
 'use client';
 
-import React, { Suspense, useEffect, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useState } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import {
   AlertCircle,
@@ -9,104 +9,195 @@ import {
   CheckCircle2,
   ExternalLink,
   GitBranch,
+  GitCommit,
   Github,
+  Info,
   Key,
-  Layers,
   Lock,
   RefreshCw,
-  Settings,
-  Shield,
   ShieldCheck,
   Trash2,
   Zap,
 } from 'lucide-react';
-import { Navbar } from '@/components/layout/Navbar';
 import { api } from '@/lib/api';
-import type { GithubIntegrationStatus, GithubRepository } from '@/lib/types';
+import { useAuth } from '@/lib/auth-context';
+import { timeAgo } from '@/lib/utils';
+import type {
+  GithubCommitItem,
+  GithubIntegrationStatus,
+  GithubRepository,
+} from '@/lib/types';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/card';
 
 function IntegrationsContent() {
   const searchParams = useSearchParams();
   const router = useRouter();
+  const { activeProject, projects, setActiveProject, isLoading: authLoading } = useAuth();
 
   const [status, setStatus] = useState<GithubIntegrationStatus | null>(null);
   const [repositories, setRepositories] = useState<GithubRepository[]>([]);
   const [selectedRepo, setSelectedRepo] = useState<string>('');
+  const [commits, setCommits] = useState<GithubCommitItem[]>([]);
+  const [commitsBranch, setCommitsBranch] = useState<string>('main');
+  const [commitsMessage, setCommitsMessage] = useState<string | null>(null);
+  const [isLoadingCommits, setIsLoadingCommits] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [isSavingRepo, setIsSavingRepo] = useState(false);
   const [isDisconnecting, setIsDisconnecting] = useState(false);
   const [message, setMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   const installationIdParam = searchParams.get('installation_id');
+  const stateParam = searchParams.get('state');
 
-  const loadStatus = async () => {
+  const loadCommits = useCallback(async (projectId: string) => {
     try {
-      setIsLoading(true);
-      const res = await api.getGithubIntegrationStatus();
-      setStatus(res);
-
-      if (res.project?.githubRepoOwner && res.project?.githubRepoName) {
-        setSelectedRepo(`${res.project.githubRepoOwner}/${res.project.githubRepoName}`);
-      }
-
-      if (res.project?.githubInstallation?.installationId) {
-        const reposRes = await api.getGithubRepositories(
-          res.project.githubInstallation.installationId,
-          res.project.id,
-        );
-        setRepositories(reposRes.repositories || []);
+      setIsLoadingCommits(true);
+      setCommitsMessage(null);
+      const res = await api.getGithubCommits(projectId);
+      setCommits(res.commits || []);
+      setCommitsBranch(res.branch || 'main');
+      if (res.message && (!res.commits || res.commits.length === 0)) {
+        setCommitsMessage(res.message);
       }
     } catch (err: any) {
-      setMessage({ type: 'error', text: err?.message || 'Failed to load GitHub status.' });
+      setCommits([]);
+      setCommitsMessage(err?.message || 'Unable to load recent commits.');
     } finally {
-      setIsLoading(false);
+      setIsLoadingCommits(false);
     }
-  };
+  }, []);
 
-  // If user just completed the GitHub App install flow on GitHub, finalize it
+  const loadStatus = useCallback(
+    async (projectId?: string) => {
+      const targetProjectId = projectId || activeProject?.id;
+      if (!targetProjectId) {
+        setIsLoading(false);
+        return;
+      }
+
+      try {
+        setIsLoading(true);
+        const res = await api.getGithubIntegrationStatus(targetProjectId);
+        setStatus(res);
+
+        if (res.project?.githubRepoOwner && res.project?.githubRepoName) {
+          setSelectedRepo(`${res.project.githubRepoOwner}/${res.project.githubRepoName}`);
+          setCommitsBranch(res.project.githubDefaultBranch || 'main');
+          await loadCommits(res.project.id);
+        } else {
+          setSelectedRepo('');
+          setCommits([]);
+          setCommitsBranch(res.project?.githubDefaultBranch || 'main');
+          setCommitsMessage(null);
+        }
+
+        if (res.project?.githubInstallation?.installationId) {
+          const reposRes = await api.getGithubRepositories(
+            res.project.githubInstallation.installationId,
+            res.project.id,
+          );
+          setRepositories(reposRes.repositories || []);
+        } else {
+          setRepositories([]);
+        }
+      } catch (err: any) {
+        setMessage({ type: 'error', text: err?.message || 'Failed to load GitHub status.' });
+      } finally {
+        setIsLoading(false);
+      }
+    },
+    [activeProject?.id, loadCommits],
+  );
+
+  // Finalize GitHub App install callback or load active project status
   useEffect(() => {
+    if (authLoading) return;
+
     if (installationIdParam) {
+      const targetProjectId = stateParam || activeProject?.id;
+      if (!targetProjectId) {
+        setMessage({
+          type: 'error',
+          text: 'No project selected to link this GitHub App installation.',
+        });
+        setIsLoading(false);
+        return;
+      }
+
       const finalizeInstall = async () => {
         try {
           setIsLoading(true);
-          const res = await api.installGithubApp(Number(installationIdParam));
+          const res = await api.installGithubApp(
+            Number(installationIdParam),
+            targetProjectId,
+            stateParam || undefined,
+          );
+
+          if (stateParam && activeProject?.id !== stateParam) {
+            const matchedProject = projects.find((p) => p.id === stateParam);
+            if (matchedProject) {
+              setActiveProject(matchedProject);
+            }
+          }
+
           setMessage({
             type: 'success',
             text: `Successfully connected GitHub App for @${res.installation.accountLogin}!`,
           });
-          // Remove query params from URL cleanly
           router.replace('/settings/integrations');
-          await loadStatus();
+          await loadStatus(targetProjectId);
         } catch (err: any) {
           setMessage({
             type: 'error',
             text: err?.message || 'Failed to complete GitHub App installation.',
           });
-        } finally {
           setIsLoading(false);
         }
       };
       finalizeInstall();
-    } else {
-      loadStatus();
+      return;
     }
-  }, [installationIdParam]);
+
+    // Reset stale project-specific UI state before fetching the newly selected project
+    setRepositories([]);
+    setCommits([]);
+    setSelectedRepo('');
+    setCommitsMessage(null);
+    loadStatus(activeProject?.id);
+  }, [
+    authLoading,
+    installationIdParam,
+    stateParam,
+    activeProject?.id,
+    projects,
+    setActiveProject,
+    router,
+    loadStatus,
+  ]);
 
   const handleLinkRepo = async () => {
-    if (!selectedRepo || !status?.project?.id) return;
+    const projectId = activeProject?.id || status?.project?.id;
+    if (!selectedRepo || !projectId) return;
     const [owner, name] = selectedRepo.split('/');
     if (!owner || !name) return;
+
+    const matchedRepo = repositories.find((r) => r.fullName === selectedRepo);
 
     try {
       setIsSavingRepo(true);
       setMessage(null);
-      await api.linkGithubRepository(status.project.id, owner, name);
+      await api.linkGithubRepository(
+        projectId,
+        owner,
+        name,
+        matchedRepo?.defaultBranch,
+      );
       setMessage({
         type: 'success',
-        text: `Linked repository ${selectedRepo} to project "${status.project.name}".`,
+        text: `Linked repository ${selectedRepo} (${matchedRepo?.defaultBranch || 'main'}) to project "${status?.project?.name || activeProject?.name}".`,
       });
-      await loadStatus();
+      await loadStatus(projectId);
     } catch (err: any) {
       setMessage({ type: 'error', text: err?.message || 'Failed to link repository.' });
     } finally {
@@ -115,15 +206,16 @@ function IntegrationsContent() {
   };
 
   const handleDisconnect = async () => {
-    if (!status?.project?.id) return;
+    const projectId = activeProject?.id || status?.project?.id;
+    if (!projectId) return;
     if (!confirm('Are you sure you want to disconnect GitHub from this project?')) return;
 
     try {
       setIsDisconnecting(true);
       setMessage(null);
-      await api.disconnectGithub(status.project.id);
+      await api.disconnectGithub(projectId);
       setMessage({ type: 'success', text: 'GitHub disconnected successfully.' });
-      await loadStatus();
+      await loadStatus(projectId);
     } catch (err: any) {
       setMessage({ type: 'error', text: err?.message || 'Failed to disconnect.' });
     } finally {
@@ -131,19 +223,29 @@ function IntegrationsContent() {
     }
   };
 
+  const activeRepoLinked = Boolean(
+    status?.project?.githubRepoOwner && status?.project?.githubRepoName,
+  );
+  const currentProjectId = activeProject?.id || status?.project?.id;
+
   return (
     <div className="bg-background text-foreground flex flex-col font-sans">
       <main className="flex-1 max-w-5xl w-full mx-auto p-4 sm:p-6 lg:p-8 space-y-8">
         {/* Page Header */}
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-6 border-b border-border/80">
           <div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
               <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-foreground">
                 Ecosystem Integrations
               </h1>
               <span className="rounded-full bg-primary/10 border border-primary/20 px-2.5 py-0.5 text-xs font-semibold text-primary">
                 v2.0
               </span>
+              {activeProject && (
+                <span className="rounded-full bg-secondary border border-border px-2.5 py-0.5 text-xs font-medium text-muted-foreground">
+                  Project: <strong className="text-foreground">{activeProject.name}</strong>
+                </span>
+              )}
             </div>
             <p className="text-sm text-muted-foreground mt-1 max-w-2xl">
               Connect TracePulse directly to your GitHub organizations and repositories for autonomous
@@ -154,7 +256,7 @@ function IntegrationsContent() {
           <Button
             variant="outline"
             size="sm"
-            onClick={loadStatus}
+            onClick={() => loadStatus(currentProjectId)}
             isLoading={isLoading}
             leftIcon={<RefreshCw className="h-3.5 w-3.5" />}
           >
@@ -205,7 +307,7 @@ function IntegrationsContent() {
                   </span>
                 </div>
                 <p className="text-xs text-muted-foreground mt-0.5">
-                  The Sentry / Vercel installation model: zero personal tokens, zero manual key rotation.
+                  Authorize only the repositories you want this project to inspect and open issues against.
                 </p>
               </div>
             </div>
@@ -220,7 +322,7 @@ function IntegrationsContent() {
               ) : status?.isPatConfigured ? (
                 <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-amber-500/15 border border-amber-500/30 text-amber-400">
                   <Key className="h-3 w-3" />
-                  <span>Personal Token (PAT) Active</span>
+                  <span>Workspace Fallback Active</span>
                 </div>
               ) : (
                 <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-secondary border border-border text-muted-foreground">
@@ -275,7 +377,7 @@ function IntegrationsContent() {
               <div className="p-5 rounded-xl border border-border bg-background/50 space-y-4">
                 <div>
                   <h4 className="text-sm font-semibold text-foreground">
-                    Target Repository for "{status.project.name}"
+                    Target Repository for &quot;{status.project.name}&quot;
                   </h4>
                   <p className="text-xs text-muted-foreground mt-0.5">
                     Select which GitHub repository this TracePulse project should route automated issues and suspect commits to.
@@ -292,7 +394,7 @@ function IntegrationsContent() {
                       <option value="">-- Choose a granted repository ({repositories.length} available) --</option>
                       {repositories.map((repo) => (
                         <option key={repo.id} value={repo.fullName}>
-                          {repo.fullName} {repo.private ? '(private)' : '(public)'}
+                          {repo.fullName} ({repo.defaultBranch}) {repo.private ? '(private)' : '(public)'}
                         </option>
                       ))}
                     </select>
@@ -310,8 +412,8 @@ function IntegrationsContent() {
                   </Button>
                 </div>
 
-                {status.project.githubRepoOwner && status.project.githubRepoName && (
-                  <div className="flex items-center gap-2 pt-2 text-xs text-muted-foreground">
+                {activeRepoLinked && (
+                  <div className="flex flex-wrap items-center gap-2.5 pt-2 text-xs text-muted-foreground">
                     <CheckCircle2 className="h-4 w-4 text-emerald-400" />
                     <span>Currently linked to:</span>
                     <a
@@ -325,9 +427,99 @@ function IntegrationsContent() {
                       </span>
                       <ArrowUpRight className="h-3 w-3" />
                     </a>
+                    <span className="inline-flex items-center gap-1 rounded-md bg-secondary px-2 py-0.5 font-mono text-[11px] text-foreground border border-border">
+                      <GitBranch className="h-3 w-3 text-primary" />
+                      {status.project.githubDefaultBranch || 'main'}
+                    </span>
                   </div>
                 )}
               </div>
+
+              {/* Recent Commits Preview Panel */}
+              {activeRepoLinked && (
+                <div className="p-5 rounded-xl border border-border bg-background/50 space-y-4">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <h4 className="text-sm font-semibold text-foreground flex items-center gap-1.5">
+                          <GitCommit className="h-4 w-4 text-primary" />
+                          <span>Recent Commits</span>
+                        </h4>
+                        <span className="inline-flex items-center gap-1 rounded-full bg-primary/10 border border-primary/20 px-2 py-0.5 text-[11px] font-mono text-primary">
+                          <GitBranch className="h-3 w-3" />
+                          {commitsBranch}
+                        </span>
+                      </div>
+                      <p className="text-xs text-muted-foreground mt-0.5">
+                        Live commits read via your GitHub App installation token for suspect commit RCA correlation.
+                      </p>
+                    </div>
+
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      isLoading={isLoadingCommits}
+                      onClick={() => status.project?.id && loadCommits(status.project.id)}
+                      leftIcon={<RefreshCw className="h-3.5 w-3.5" />}
+                    >
+                      Refresh Commits
+                    </Button>
+                  </div>
+
+                  {isLoadingCommits ? (
+                    <div className="space-y-2">
+                      {[1, 2, 3].map((row) => (
+                        <div
+                          key={row}
+                          className="h-14 rounded-lg bg-secondary/40 border border-border/60 animate-pulse"
+                        />
+                      ))}
+                    </div>
+                  ) : commits.length > 0 ? (
+                    <div className="divide-y divide-border/70 rounded-lg border border-border bg-card/50">
+                      {commits.map((commit) => (
+                        <div
+                          key={commit.sha}
+                          className="flex items-start justify-between gap-3 p-3.5 hover:bg-secondary/30 transition-colors"
+                        >
+                          <div className="min-w-0 space-y-1">
+                            <div className="flex items-center gap-2 flex-wrap">
+                              <span className="rounded bg-primary/10 border border-primary/20 px-1.5 py-0.5 font-mono text-[11px] font-semibold text-primary">
+                                {commit.shortSha}
+                              </span>
+                              <span className="text-xs sm:text-sm font-medium text-foreground truncate max-w-xl">
+                                {commit.message}
+                              </span>
+                            </div>
+                            <div className="text-[11px] text-muted-foreground flex items-center gap-2 flex-wrap">
+                              <span>
+                                {commit.authorName}
+                                {commit.authorLogin ? ` (@${commit.authorLogin})` : ''}
+                              </span>
+                              <span>•</span>
+                              <span>{timeAgo(commit.pushedAt)}</span>
+                            </div>
+                          </div>
+
+                          <a
+                            href={commit.url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline shrink-0"
+                          >
+                            <span>View</span>
+                            <ArrowUpRight className="h-3 w-3" />
+                          </a>
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="p-4 rounded-lg border border-border/70 bg-secondary/20 text-xs text-muted-foreground">
+                      {commitsMessage || `No recent commits found on branch "${commitsBranch}".`}
+                    </div>
+                  )}
+                </div>
+              )}
 
               {/* Disconnect Action */}
               <div className="flex justify-end pt-2">
@@ -384,7 +576,11 @@ function IntegrationsContent() {
                     Ready to Connect GitHub
                   </h4>
                   <p className="text-xs text-muted-foreground mt-0.5">
-                    Click the button to open GitHub, select your repositories, and authorize TracePulse.
+                    Click the button to open GitHub, select your repositories, and authorize TracePulse for{' '}
+                    <span className="font-semibold text-foreground">
+                      {status.project?.name || activeProject?.name || 'this project'}
+                    </span>
+                    .
                   </p>
                 </div>
 
@@ -399,69 +595,26 @@ function IntegrationsContent() {
               </div>
             </div>
           ) : (
-            /* UNCONFIGURED APP STATE: Instructions for Host/Admin */
-            <div className="space-y-6">
-              <div className="p-5 rounded-xl bg-secondary/40 border border-border space-y-4 text-xs">
-                <div className="flex items-center gap-2 text-sm font-semibold text-foreground">
-                  <Settings className="h-4 w-4 text-primary" />
-                  <span>How to Register Your TracePulse GitHub App</span>
-                </div>
-                <p className="text-muted-foreground leading-relaxed">
-                  To enable 1-Click repository authorization without manual tokens, create a free GitHub App in your GitHub organization or account in 2 minutes:
-                </p>
-
-                <ol className="list-decimal list-inside space-y-2 text-muted-foreground">
-                  <li>
-                    Go to{' '}
-                    <a
-                      href="https://github.com/settings/apps/new"
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="text-primary font-medium hover:underline inline-flex items-center gap-0.5"
-                    >
-                      <span>github.com/settings/apps/new</span>
-                      <ExternalLink className="h-3 w-3" />
-                    </a>
-                  </li>
-                  <li>
-                    Set <strong>GitHub App name</strong> (e.g. <code className="bg-card px-1 py-0.5 rounded">TracePulse APM - YourOrg</code>) and Homepage URL.
-                  </li>
-                  <li>
-                    Set <strong>Callback URL</strong> to:{' '}
-                    <code className="bg-card px-1.5 py-0.5 rounded text-foreground font-mono">
-                      http://localhost:3000/settings/integrations
-                    </code>
-                  </li>
-                  <li>
-                    Under <strong>Repository Permissions</strong>, set:
-                    <ul className="list-disc list-inside ml-4 mt-1 space-y-0.5">
-                      <li>
-                        <strong>Issues:</strong> Read &amp; Write
-                      </li>
-                      <li>
-                        <strong>Metadata:</strong> Read-only (default)
-                      </li>
-                    </ul>
-                  </li>
-                  <li>
-                    Click <strong>Create GitHub App</strong>, generate a <strong>Private Key (.pem)</strong>, and add to your <code className="bg-card px-1 py-0.5 rounded">.env</code>:
-                    <pre className="mt-2 p-3 rounded-lg bg-card border border-border text-foreground font-mono text-[11px] overflow-x-auto">
-{`GITHUB_APP_ID=123456
-GITHUB_APP_SLUG=your-app-slug
-GITHUB_APP_PRIVATE_KEY="-----BEGIN RSA PRIVATE KEY-----\\n...\\n-----END RSA PRIVATE KEY-----"`}
-                    </pre>
-                  </li>
-                </ol>
-
-                {status?.isPatConfigured && (
-                  <div className="pt-2 border-t border-border/80 flex items-center gap-2 text-emerald-400">
-                    <CheckCircle2 className="h-4 w-4 shrink-0" />
-                    <span>
-                      Fallback Active: Server has a static <code className="bg-card px-1 py-0.5 rounded font-mono">GITHUB_TOKEN</code> configured. 1-click issue creation will continue to work seamlessly!
-                    </span>
-                  </div>
-                )}
+            /* UNCONFIGURED APP STATE: Clean end-user status notice */
+            <div className="p-5 rounded-xl bg-secondary/40 border border-border space-y-3 text-xs sm:text-sm">
+              <div className="flex items-center gap-2 font-semibold text-foreground">
+                <Info className="h-4 w-4 text-primary shrink-0" />
+                <span>GitHub App Integration Currently Unavailable</span>
               </div>
+              <p className="text-xs text-muted-foreground leading-relaxed">
+                1-Click GitHub App repository authorization is not currently enabled on this TracePulse
+                instance. Please contact your platform or workspace administrator to enable the TracePulse
+                GitHub App before connecting repositories.
+              </p>
+
+              {status?.isPatConfigured && (
+                <div className="pt-3 border-t border-border/80 flex items-center gap-2 text-xs text-emerald-400">
+                  <CheckCircle2 className="h-4 w-4 shrink-0" />
+                  <span>
+                    Workspace fallback configuration is active for automated incident issue creation.
+                  </span>
+                </div>
+              )}
             </div>
           )}
         </Card>

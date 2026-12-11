@@ -108,6 +108,7 @@ export interface GithubIntegrationStatus {
     slug: string;
     githubRepoOwner?: string | null;
     githubRepoName?: string | null;
+    githubDefaultBranch?: string | null;
     githubInstallation?: {
       installationId: number;
       accountLogin: string;
@@ -115,6 +116,25 @@ export interface GithubIntegrationStatus {
       accountAvatar?: string | null;
     } | null;
   } | null;
+}
+
+export interface GithubCommitItem {
+  sha: string;
+  shortSha: string;
+  message: string;
+  authorName: string;
+  authorEmail?: string;
+  authorLogin?: string;
+  pushedAt: string;
+  url: string;
+}
+
+export interface GithubCommitsResponse {
+  projectId: string;
+  repository: string | null;
+  branch: string;
+  commits: GithubCommitItem[];
+  message?: string;
 }
 
 export interface GithubRepository {
@@ -158,6 +178,7 @@ export interface ProjectItem {
   apiKeys?: ApiKeyItem[];
   githubRepoOwner?: string | null;
   githubRepoName?: string | null;
+  githubDefaultBranch?: string | null;
   githubInstallation?: {
     installationId: number;
     accountLogin: string;

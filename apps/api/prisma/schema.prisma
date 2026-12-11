@@ -55,6 +55,7 @@ model Project {
   githubInstallation   GithubInstallation? @relation(fields: [githubInstallationId], references: [installationId], onDelete: SetNull)
   githubRepoOwner      String?             @map("github_repo_owner")
   githubRepoName       String?             @map("github_repo_name")
+  githubDefaultBranch  String?             @default("main") @map("github_default_branch")
   createdAt            DateTime            @default(now()) @map("created_at")
   updatedAt            DateTime            @updatedAt @map("updated_at")
 

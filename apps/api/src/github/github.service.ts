@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
   GithubCommitSummary,
+  GithubCommitDetail,
   GithubIssueResult,
   CreateIssueInput,
   GithubTargetContext,
@@ -133,7 +134,7 @@ export class GithubService {
   }
 
   /**
-   * Finds the most recent suspect commit pushed to `main` in the lookback window
+   * Finds the most recent suspect commit pushed to the target branch in the lookback window
    * preceding the incident's creation time (default: 60 minutes).
    */
   async findSuspectCommit(
@@ -145,16 +146,17 @@ export class GithubService {
     const until = incidentCreatedAt;
     const owner = targetContext?.owner || this.owner;
     const repo = targetContext?.repo || this.repo;
+    const branch = targetContext?.branch || 'main';
 
     this.logger.debug(
-      `Scanning for suspect commits on ${owner}/${repo} between ${since.toISOString()} and ${until.toISOString()}...`,
+      `Scanning for suspect commits on ${owner}/${repo}@${branch} between ${since.toISOString()} and ${until.toISOString()}...`,
     );
 
     const commits = await this.getRecentCommits(
       {
         since,
         until,
-        branch: 'main',
+        branch,
         limit: 10,
       },
       targetContext,
@@ -166,6 +168,80 @@ export class GithubService {
 
     // Commits are sorted newest first by GitHub
     return commits[0];
+  }
+
+  /**
+   * Retrieves detailed commit metadata and changed-files summary for a specific commit SHA.
+   */
+  async getCommitDetails(
+    sha: string,
+    targetContext?: GithubTargetContext,
+  ): Promise<GithubCommitDetail | null> {
+    const owner = targetContext?.owner || this.owner;
+    const repo = targetContext?.repo || this.repo;
+    if (!sha || !owner || !repo) {
+      return null;
+    }
+
+    const url = `${this.apiBaseUrl}/repos/${owner}/${repo}/commits/${encodeURIComponent(sha)}`;
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 10_000);
+
+    try {
+      const res = await fetch(url, {
+        method: 'GET',
+        headers: this.getHeaders(targetContext?.token),
+        signal: controller.signal,
+      });
+
+      if (!res.ok) {
+        const errorBody = await res.text().catch(() => '');
+        this.logger.warn(
+          `GitHub Commit Detail API (${owner}/${repo}@${sha}) returned HTTP ${res.status}: ${errorBody.slice(0, 300)}`,
+        );
+        return null;
+      }
+
+      const c = (await res.json()) as any;
+      const files = Array.isArray(c.files)
+        ? c.files.map((f: any) => ({
+            filename: f.filename,
+            status: f.status,
+            additions: Number(f.additions || 0),
+            deletions: Number(f.deletions || 0),
+            changes: Number(f.changes || 0),
+          }))
+        : [];
+
+      return {
+        sha: c.sha,
+        shortSha: (c.sha || sha).slice(0, 7),
+        message: c.commit?.message?.split('\n')[0] || 'No commit message',
+        authorName: c.commit?.author?.name || c.author?.login || 'Unknown Author',
+        authorEmail: c.commit?.author?.email,
+        authorLogin: c.author?.login,
+        pushedAt:
+          c.commit?.author?.date ||
+          c.commit?.committer?.date ||
+          new Date().toISOString(),
+        url: c.html_url || `https://github.com/${owner}/${repo}/commit/${c.sha || sha}`,
+        stats: c.stats
+          ? {
+              total: Number(c.stats.total || 0),
+              additions: Number(c.stats.additions || 0),
+              deletions: Number(c.stats.deletions || 0),
+            }
+          : undefined,
+        files,
+      };
+    } catch (err: any) {
+      this.logger.warn(
+        `Failed to fetch commit details from GitHub (${err?.message || err})`,
+      );
+      return null;
+    } finally {
+      clearTimeout(timeout);
+    }
   }
 
   /**
