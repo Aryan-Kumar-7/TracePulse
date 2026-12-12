@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -142,6 +142,24 @@ export function TraceWaterfall({ tree }: TraceWaterfallProps) {
   });
 
   const [selectedSpan, setSelectedSpan] = useState<SpanTreeNode | null>(null);
+
+  // Re-expand all spans and reset span drawer/filters whenever a different trace is loaded
+  useEffect(() => {
+    const allIds = new Set<string>();
+    const collect = (nodes: SpanTreeNode[]) => {
+      for (const n of nodes) {
+        allIds.add(n.spanId);
+        if (n.children && n.children.length > 0) {
+          collect(n.children);
+        }
+      }
+    };
+    collect(tree.rootNodes || []);
+    setExpandedSpanIds(allIds);
+    setSelectedSpan(null);
+    setFilterQuery('');
+    setShowErrorsOnly(false);
+  }, [tree.traceId, tree.rootNodes]);
 
   // Critical failure path IDs
   const rootCauseSpanId = tree.criticalPath?.rootFailingSpan?.spanId;
@@ -296,7 +314,7 @@ export function TraceWaterfall({ tree }: TraceWaterfallProps) {
       <div className="space-y-4">
         {/* Critical Failure Path Banner */}
         {tree.criticalPath?.hasFailure && (
-          <div className="rounded-xl border border-destructive/40 bg-destructive/5 p-4 sm:p-5 backdrop-blur-xs specular-card-subtle animate-in fade-in-50 duration-200">
+          <div className="rounded-xl border border-destructive/40 bg-destructive/5 p-4 sm:p-5 backdrop-blur-[2px] specular-card-subtle animate-in fade-in-0 duration-200">
             <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
               <div className="flex items-start gap-3">
                 <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-destructive/20 border border-destructive/40 text-destructive shrink-0">
@@ -346,20 +364,21 @@ export function TraceWaterfall({ tree }: TraceWaterfallProps) {
           {/* Left stats & filter input */}
           <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">
             <div className="relative">
-              <Search className="absolute left-2.5 top-2 h-3.5 w-3.5 text-muted-foreground" />
+              <Search className="absolute left-2.5 top-2.5 h-3.5 w-3.5 text-muted-foreground" />
               <input
                 type="text"
                 placeholder="Filter spans..."
                 value={filterQuery}
                 onChange={(e) => setFilterQuery(e.target.value)}
-                className="h-7.5 w-48 sm:w-60 rounded-lg bg-card border border-border pl-8 pr-2.5 text-xs text-foreground placeholder-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary font-sans transition-colors"
+                className="h-8 w-48 sm:w-60 rounded-lg bg-card border border-border pl-8 pr-2.5 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary font-sans transition-colors"
               />
             </div>
 
             <button
+              type="button"
               onClick={() => setShowErrorsOnly(!showErrorsOnly)}
               className={cn(
-                'flex items-center gap-1.5 h-7.5 px-2.5 rounded-lg text-xs font-medium border transition-colors select-none',
+                'flex items-center gap-1.5 h-8 px-2.5 rounded-lg text-xs font-medium border transition-colors select-none',
                 showErrorsOnly
                   ? 'bg-destructive/20 text-destructive border-destructive/40 font-semibold'
                   : 'bg-card text-muted-foreground border-border hover:text-foreground',
@@ -456,11 +475,12 @@ export function TraceWaterfall({ tree }: TraceWaterfallProps) {
                   )}
                 >
                   {/* Left Column: Tree Node with VS Code Guide Lines */}
-                  <div className="col-span-12 md:col-span-5 py-2 px-3 border-r border-border/80 flex items-center justify-between gap-2 overflow-hidden relative">
+                  <div className="col-span-12 md:col-span-5 py-2 px-3 md:border-r border-border/80 flex flex-col justify-center gap-1.5 overflow-hidden relative">
+                    <div className="flex items-center justify-between gap-2 min-w-0">
                     <div className="flex items-center min-w-0 relative flex-1">
-                      {/* VS Code Tree Guide Lines Indentation Slots */}
+                      {/* VS Code Tree Guide Lines Indentation Slots (capped at 6 levels so label stays readable) */}
                       <div className="flex items-center shrink-0">
-                        {Array.from({ length: depth }).map((_, levelIdx) => {
+                        {Array.from({ length: Math.min(depth, 6) }).map((_, levelIdx) => {
                           const hasVerticalLine = ancestorGuideLines[levelIdx];
                           const isImmediateParent = levelIdx === depth - 1;
 
@@ -554,6 +574,18 @@ export function TraceWaterfall({ tree }: TraceWaterfallProps) {
                     >
                       {formatMs(node.durationMs)}
                     </span>
+                    </div>
+
+                    {/* Compact Mobile Gantt Indicator */}
+                    <div className="md:hidden h-1.5 w-full rounded-full bg-secondary/80 overflow-hidden relative">
+                      <div
+                        className={cn(
+                          'absolute top-0 bottom-0 rounded-full',
+                          isError ? 'bg-destructive' : palette.bar,
+                        )}
+                        style={{ left: `${leftPct}%`, width: `${widthPct}%` }}
+                      />
+                    </div>
                   </div>
 
                   {/* Right Column: Gantt Timeline Bar with Tooltip */}
@@ -569,7 +601,7 @@ export function TraceWaterfall({ tree }: TraceWaterfallProps) {
                         <TooltipTrigger asChild>
                           <div
                             className={cn(
-                              'absolute h-[18px] min-w-[6px] rounded-md shadow-xs transition-all duration-150 group-hover:h-[22px] flex items-center px-1.5 select-none',
+                              'absolute h-[18px] min-w-[6px] rounded-md shadow-sm transition-all duration-150 group-hover:h-[22px] flex items-center px-1.5 select-none',
                               isError
                                 ? 'bg-destructive shadow-destructive/25 border border-rose-400/50 animate-pulse'
                                 : cn(palette.bar, palette.glow, 'border border-white/20'),
@@ -657,12 +689,12 @@ export function TraceWaterfall({ tree }: TraceWaterfallProps) {
 
                           {/* Quick Attribute Hint */}
                           {node.attributes['http.route'] && (
-                            <div className="text-[11px] font-mono text-cyan-300 truncate">
+                            <div className="text-[11px] font-mono text-cyan-700 dark:text-cyan-300 truncate">
                               Route: {node.attributes['http.route']}
                             </div>
                           )}
                           {node.attributes['db.statement'] && (
-                            <div className="text-[10px] font-mono text-amber-300 truncate">
+                            <div className="text-[10px] font-mono text-amber-700 dark:text-amber-300 truncate">
                               SQL: {node.attributes['db.statement']}
                             </div>
                           )}

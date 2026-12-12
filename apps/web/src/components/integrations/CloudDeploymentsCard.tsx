@@ -1,31 +1,13 @@
 'use client';
 
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import {
   AlertCircle,
   ArrowUpRight,
-  Check,
   CheckCircle2,
-  ChevronDown,
-  ChevronRight,
-  Copy,
-  ExternalLink,
-  Eye,
-  EyeOff,
-  Key,
-  Lock,
-  Plus,
-  RefreshCw,
   Rocket,
-  RotateCw,
-  Server,
-  ShieldCheck,
-  Sparkles,
-  Trash2,
-  Webhook,
-  Zap,
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
@@ -36,9 +18,16 @@ import type {
   DiscoveredRenderService,
   DiscoveredVercelProject,
 } from '@/lib/types';
-import { cn, timeAgo } from '@/lib/utils';
-import { Button } from '@/components/ui/Button';
+import { cn } from '@/lib/utils';
 import { Card } from '@/components/ui/card';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
+import { Skeleton } from '@/components/ui/skeleton';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { useToast } from '@/components/ui/Toast';
+import { VercelConnectionPanel } from './VercelConnectionPanel';
+import { RenderConnectionPanel } from './RenderConnectionPanel';
+import { DeployConnectionsList } from './DeployConnectionsList';
+import { AdvancedWebhooksPanel } from './AdvancedWebhooksPanel';
 
 export interface CloudDeploymentsCardProps {
   projectId?: string;
@@ -52,30 +41,22 @@ export function CloudDeploymentsCard({
   const searchParams = useSearchParams();
   const router = useRouter();
   const { projects, setActiveProject } = useAuth();
+  const { toast } = useToast();
 
   const [status, setStatus] = useState<DeployIntegrationsStatus | null>(null);
   const [connections, setConnections] = useState<DeployConnectionView[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [subTab, setSubTab] = useState<'providers' | 'linked' | 'webhooks'>('providers');
 
-  // Vercel 1-Click OAuth / Project Picker state
+  // Vercel & Render discovery
   const [vercelProjects, setVercelProjects] = useState<DiscoveredVercelProject[]>([]);
-  const [selectedVercelProjectId, setSelectedVercelProjectId] = useState('');
   const [isLoadingVercelProjects, setIsLoadingVercelProjects] = useState(false);
   const [isConnectingVercelOAuth, setIsConnectingVercelOAuth] = useState(false);
-  const [vercelTokenInput, setVercelTokenInput] = useState('');
 
-  // Render Account / Service Picker state
   const [renderServices, setRenderServices] = useState<DiscoveredRenderService[]>([]);
-  const [selectedRenderServiceId, setSelectedRenderServiceId] = useState('');
   const [isLoadingRenderServices, setIsLoadingRenderServices] = useState(false);
-  const [renderApiKeyInput, setRenderApiKeyInput] = useState('');
 
-  // Advanced webhook/custom CI/CD drawer
-  const [showAdvanced, setShowAdvanced] = useState(false);
-  const [customName, setCustomName] = useState('');
-  const [customProvider, setCustomProvider] = useState<DeployProvider>('CUSTOM');
-
-  // Per-connection state
+  // Per-connection secrets & confirmations
   const [revealedSecrets, setRevealedSecrets] = useState<Record<string, string>>({});
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -84,46 +65,63 @@ export function CloudDeploymentsCard({
     text: string;
   } | null>(null);
 
+  const [confirmDisconnectVercel, setConfirmDisconnectVercel] = useState(false);
+  const [confirmDisconnectRender, setConfirmDisconnectRender] = useState(false);
+  const [connectionToDelete, setConnectionToDelete] = useState<DeployConnectionView | null>(null);
+  const [connectionToRotate, setConnectionToRotate] = useState<DeployConnectionView | null>(null);
+
+  const requestSeqRef = useRef(0);
+
   const vercelCallbackStatus = searchParams.get('vercel');
   const vercelCallbackAccount = searchParams.get('account');
   const vercelCallbackProjectId = searchParams.get('projectId');
   const vercelCallbackError = searchParams.get('vercel_error');
 
-  const loadVercelProjects = useCallback(async (targetProjectId: string) => {
+  const loadVercelProjects = useCallback(async (targetProjectId: string, seq?: number) => {
     try {
       setIsLoadingVercelProjects(true);
       const res = await api.listVercelProjects(targetProjectId);
+      if (seq !== undefined && requestSeqRef.current !== seq) return;
       setVercelProjects(res.projects || []);
     } catch (err: any) {
+      if (seq !== undefined && requestSeqRef.current !== seq) return;
       setVercelProjects([]);
       setFeedback({
         type: 'error',
         text: err?.message || 'Unable to load projects from connected Vercel account.',
       });
     } finally {
-      setIsLoadingVercelProjects(false);
+      if (seq === undefined || requestSeqRef.current === seq) {
+        setIsLoadingVercelProjects(false);
+      }
     }
   }, []);
 
-  const loadRenderServices = useCallback(async (targetProjectId: string) => {
+  const loadRenderServices = useCallback(async (targetProjectId: string, seq?: number) => {
     try {
       setIsLoadingRenderServices(true);
       const res = await api.listRenderServices(targetProjectId);
+      if (seq !== undefined && requestSeqRef.current !== seq) return;
       setRenderServices(res.services || []);
     } catch (err: any) {
+      if (seq !== undefined && requestSeqRef.current !== seq) return;
       setRenderServices([]);
       setFeedback({
         type: 'error',
         text: err?.message || 'Unable to load services from connected Render account.',
       });
     } finally {
-      setIsLoadingRenderServices(false);
+      if (seq === undefined || requestSeqRef.current === seq) {
+        setIsLoadingRenderServices(false);
+      }
     }
   }, []);
 
   const loadStatus = useCallback(
     async (targetId?: string) => {
       const id = targetId || projectId;
+      const seq = ++requestSeqRef.current;
+
       if (!id) {
         setStatus(null);
         setConnections([]);
@@ -136,29 +134,34 @@ export function CloudDeploymentsCard({
       try {
         setIsLoading(true);
         const res = await api.getDeployIntegrationsStatus(id);
+        if (requestSeqRef.current !== seq) return;
+
         setStatus(res);
         setConnections(res.connections || []);
 
         if (res.project?.vercelInstallation && res.project.id) {
-          await loadVercelProjects(res.project.id);
+          await loadVercelProjects(res.project.id, seq);
         } else {
           setVercelProjects([]);
-          setSelectedVercelProjectId('');
         }
 
+        if (requestSeqRef.current !== seq) return;
+
         if (res.project?.renderInstallation && res.project.id) {
-          await loadRenderServices(res.project.id);
+          await loadRenderServices(res.project.id, seq);
         } else {
           setRenderServices([]);
-          setSelectedRenderServiceId('');
         }
       } catch (err: any) {
+        if (requestSeqRef.current !== seq) return;
         setFeedback({
           type: 'error',
           text: err?.message || 'Failed to load cloud deployment integrations.',
         });
       } finally {
-        setIsLoading(false);
+        if (requestSeqRef.current === seq) {
+          setIsLoading(false);
+        }
       }
     },
     [projectId, loadVercelProjects, loadRenderServices],
@@ -171,12 +174,11 @@ export function CloudDeploymentsCard({
         const matched = projects.find((p) => p.id === vercelCallbackProjectId);
         if (matched) setActiveProject(matched);
       }
-      setFeedback({
-        type: 'success',
-        text: vercelCallbackAccount
-          ? `Connected Vercel account "${vercelCallbackAccount}"! Pick a Vercel project from the dropdown below.`
-          : 'Vercel connected! Pick a Vercel project from the dropdown below.',
-      });
+      const msg = vercelCallbackAccount
+        ? `Connected Vercel account "${vercelCallbackAccount}"! Pick a Vercel project from the dropdown below.`
+        : 'Vercel connected! Pick a Vercel project from the dropdown below.';
+      setFeedback({ type: 'success', text: msg });
+      toast({ variant: 'success', title: 'Vercel connected', description: msg });
       router.replace('/settings/integrations');
       loadStatus(vercelCallbackProjectId || projectId);
       return;
@@ -199,23 +201,24 @@ export function CloudDeploymentsCard({
     setActiveProject,
     router,
     loadStatus,
+    toast,
   ]);
 
   useEffect(() => {
+    setFeedback(null);
     setRevealedSecrets({});
-    setVercelTokenInput('');
-    setRenderApiKeyInput('');
     loadStatus(projectId);
   }, [projectId, loadStatus]);
 
-  const handleConnectVercelOAuth = async () => {
-    const targetProjectId = projectId || status?.project?.id;
-    if (!targetProjectId) return;
+  const currentProjectId = projectId || status?.project?.id;
+  const currentProjectName = status?.project?.name || projectName || 'this project';
 
+  const handleConnectVercelOAuth = async () => {
+    if (!currentProjectId) return;
     try {
       setIsConnectingVercelOAuth(true);
       setFeedback(null);
-      const res = await api.getVercelOAuthUrl(targetProjectId);
+      const res = await api.getVercelOAuthUrl(currentProjectId);
       window.location.href = res.url;
     } catch (err: any) {
       setFeedback({
@@ -226,74 +229,75 @@ export function CloudDeploymentsCard({
     }
   };
 
-  const handleConnectVercelToken = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const targetProjectId = projectId || status?.project?.id;
-    if (!targetProjectId || !vercelTokenInput.trim()) return;
-
+  const handleConnectVercelToken = async (token: string): Promise<boolean> => {
+    if (!currentProjectId) return false;
     try {
       setBusyId('connect-vercel-token');
       setFeedback(null);
-      await api.connectVercelWithToken(targetProjectId, vercelTokenInput.trim());
-      setVercelTokenInput('');
+      await api.connectVercelWithToken(currentProjectId, token);
       setFeedback({
         type: 'success',
         text: 'Vercel account connected! Select your Vercel project from the dropdown below.',
       });
-      await loadStatus(targetProjectId);
+      toast({ variant: 'success', title: 'Vercel account connected' });
+      await loadStatus(currentProjectId);
+      return true;
     } catch (err: any) {
       setFeedback({
         type: 'error',
         text: err?.message || 'Failed to connect Vercel account.',
       });
+      return false;
     } finally {
       setBusyId(null);
     }
   };
 
-  const handleLinkVercelProject = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const targetProjectId = projectId || status?.project?.id;
-    if (!targetProjectId || !selectedVercelProjectId) return;
-
-    const chosen = vercelProjects.find((p) => p.id === selectedVercelProjectId);
-    if (!chosen) return;
-
+  const handleLinkVercelProject = async (
+    vercelProjectId: string,
+    vercelProjectName: string,
+  ): Promise<boolean> => {
+    if (!currentProjectId) return false;
     try {
       setBusyId('link-vercel');
       setFeedback(null);
       const res = await api.linkVercelProject(
-        targetProjectId,
-        chosen.id,
-        chosen.name,
+        currentProjectId,
+        vercelProjectId,
+        vercelProjectName,
       );
-      setSelectedVercelProjectId('');
       setFeedback({
         type: 'success',
-        text: `Linked Vercel project "${chosen.name}" and synced ${res.syncedCount} deployment${res.syncedCount === 1 ? '' : 's'}. Automatic 60s sync is active.`,
+        text: `Linked Vercel project "${vercelProjectName}" and synced ${res.syncedCount} deployment${res.syncedCount === 1 ? '' : 's'}. Automatic 60s sync is active.`,
       });
-      await loadStatus(targetProjectId);
+      toast({
+        variant: 'success',
+        title: `Linked ${vercelProjectName}`,
+        description: `Synced ${res.syncedCount} deployment(s).`,
+      });
+      await loadStatus(currentProjectId);
+      return true;
     } catch (err: any) {
       setFeedback({
         type: 'error',
         text: err?.message || 'Failed to link Vercel project.',
       });
+      return false;
     } finally {
       setBusyId(null);
     }
   };
 
   const handleDisconnectVercel = async () => {
-    const targetProjectId = projectId || status?.project?.id;
-    if (!targetProjectId) return;
-    if (!confirm('Disconnect this Vercel account from the project?')) return;
-
+    if (!currentProjectId) return;
     try {
       setBusyId('disconnect-vercel');
       setFeedback(null);
-      await api.disconnectVercel(targetProjectId);
+      await api.disconnectVercel(currentProjectId);
+      setConfirmDisconnectVercel(false);
       setFeedback({ type: 'success', text: 'Vercel account disconnected.' });
-      await loadStatus(targetProjectId);
+      toast({ variant: 'success', title: 'Vercel disconnected' });
+      await loadStatus(currentProjectId);
     } catch (err: any) {
       setFeedback({
         type: 'error',
@@ -304,74 +308,75 @@ export function CloudDeploymentsCard({
     }
   };
 
-  const handleConnectRender = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const targetProjectId = projectId || status?.project?.id;
-    if (!targetProjectId || !renderApiKeyInput.trim()) return;
-
+  const handleConnectRender = async (apiKey: string): Promise<boolean> => {
+    if (!currentProjectId) return false;
     try {
       setBusyId('connect-render');
       setFeedback(null);
-      await api.connectRenderAccount(targetProjectId, renderApiKeyInput.trim());
-      setRenderApiKeyInput('');
+      await api.connectRenderAccount(currentProjectId, apiKey);
       setFeedback({
         type: 'success',
         text: 'Render workspace connected! Select your Render service from the dropdown below.',
       });
-      await loadStatus(targetProjectId);
+      toast({ variant: 'success', title: 'Render workspace connected' });
+      await loadStatus(currentProjectId);
+      return true;
     } catch (err: any) {
       setFeedback({
         type: 'error',
         text: err?.message || 'Failed to connect Render workspace.',
       });
+      return false;
     } finally {
       setBusyId(null);
     }
   };
 
-  const handleLinkRenderService = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const targetProjectId = projectId || status?.project?.id;
-    if (!targetProjectId || !selectedRenderServiceId) return;
-
-    const chosen = renderServices.find((s) => s.id === selectedRenderServiceId);
-    if (!chosen) return;
-
+  const handleLinkRenderService = async (
+    renderServiceId: string,
+    renderServiceName: string,
+  ): Promise<boolean> => {
+    if (!currentProjectId) return false;
     try {
       setBusyId('link-render');
       setFeedback(null);
       const res = await api.linkRenderService(
-        targetProjectId,
-        chosen.id,
-        chosen.name,
+        currentProjectId,
+        renderServiceId,
+        renderServiceName,
       );
-      setSelectedRenderServiceId('');
       setFeedback({
         type: 'success',
-        text: `Linked Render service "${chosen.name}" and synced ${res.syncedCount} deployment${res.syncedCount === 1 ? '' : 's'}. Automatic 60s sync is active.`,
+        text: `Linked Render service "${renderServiceName}" and synced ${res.syncedCount} deployment${res.syncedCount === 1 ? '' : 's'}. Automatic 60s sync is active.`,
       });
-      await loadStatus(targetProjectId);
+      toast({
+        variant: 'success',
+        title: `Linked ${renderServiceName}`,
+        description: `Synced ${res.syncedCount} deployment(s).`,
+      });
+      await loadStatus(currentProjectId);
+      return true;
     } catch (err: any) {
       setFeedback({
         type: 'error',
         text: err?.message || 'Failed to link Render service.',
       });
+      return false;
     } finally {
       setBusyId(null);
     }
   };
 
   const handleDisconnectRender = async () => {
-    const targetProjectId = projectId || status?.project?.id;
-    if (!targetProjectId) return;
-    if (!confirm('Disconnect this Render workspace from the project?')) return;
-
+    if (!currentProjectId) return;
     try {
       setBusyId('disconnect-render');
       setFeedback(null);
-      await api.disconnectRender(targetProjectId);
+      await api.disconnectRender(currentProjectId);
+      setConfirmDisconnectRender(false);
       setFeedback({ type: 'success', text: 'Render workspace disconnected.' });
-      await loadStatus(targetProjectId);
+      toast({ variant: 'success', title: 'Render disconnected' });
+      await loadStatus(currentProjectId);
     } catch (err: any) {
       setFeedback({
         type: 'error',
@@ -382,34 +387,40 @@ export function CloudDeploymentsCard({
     }
   };
 
-  const handleCreateWebhookConnection = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const targetProjectId = projectId || status?.project?.id;
-    if (!targetProjectId || !customName.trim()) return;
-
+  const handleCreateWebhookConnection = async (
+    provider: DeployProvider,
+    displayName: string,
+  ): Promise<boolean> => {
+    if (!currentProjectId) return false;
     try {
       setBusyId('create-advanced');
       setFeedback(null);
       const res = await api.createDeployConnection({
-        projectId: targetProjectId,
-        provider: customProvider,
-        displayName: customName.trim(),
+        projectId: currentProjectId,
+        provider,
+        displayName,
       });
       setRevealedSecrets((prev) => ({
         ...prev,
         [res.connection.id]: res.webhookSecret,
       }));
-      setCustomName('');
       setFeedback({
         type: 'success',
         text: `Created ${res.connection.provider} webhook endpoint for "${res.connection.displayName}".`,
       });
-      await loadStatus(targetProjectId);
+      toast({
+        variant: 'success',
+        title: 'Webhook endpoint created',
+        description: res.connection.displayName,
+      });
+      await loadStatus(currentProjectId);
+      return true;
     } catch (err: any) {
       setFeedback({
         type: 'error',
         text: err?.message || 'Failed to create webhook connection.',
       });
+      return false;
     } finally {
       setBusyId(null);
     }
@@ -420,10 +431,9 @@ export function CloudDeploymentsCard({
       setBusyId(`sync-${conn.id}`);
       setFeedback(null);
       const res = await api.syncDeployConnection(conn.id);
-      setFeedback({
-        type: 'success',
-        text: `Synced ${res.syncedCount} deployment${res.syncedCount === 1 ? '' : 's'} from ${conn.provider} (${conn.displayName}).`,
-      });
+      const msg = `Synced ${res.syncedCount} deployment${res.syncedCount === 1 ? '' : 's'} from ${conn.provider} (${conn.displayName}).`;
+      setFeedback({ type: 'success', text: msg });
+      toast({ variant: 'success', title: 'Deployments synced', description: msg });
       await loadStatus(projectId);
     } catch (err: any) {
       setFeedback({
@@ -440,10 +450,9 @@ export function CloudDeploymentsCard({
       setBusyId(`test-${conn.id}`);
       setFeedback(null);
       const res = await api.testDeployConnection(conn.id);
-      setFeedback({
-        type: 'success',
-        text: `Simulated ${res.deployment.provider} deploy (${res.deployment.externalDeployId}) for "${res.deployment.serviceName}".`,
-      });
+      const msg = `Simulated ${res.deployment.provider} deploy (${res.deployment.externalDeployId}) for "${res.deployment.serviceName}".`;
+      setFeedback({ type: 'success', text: msg });
+      toast({ variant: 'success', title: 'Simulated deploy recorded', description: msg });
       await loadStatus(projectId);
     } catch (err: any) {
       setFeedback({
@@ -455,19 +464,16 @@ export function CloudDeploymentsCard({
     }
   };
 
-  const handleDelete = async (conn: DeployConnectionView) => {
-    if (!confirm(`Remove "${conn.displayName}" (${conn.provider}) from this project?`)) {
-      return;
-    }
-
+  const handleConfirmDelete = async () => {
+    if (!connectionToDelete) return;
+    const conn = connectionToDelete;
     try {
       setBusyId(`delete-${conn.id}`);
       setFeedback(null);
       await api.deleteDeployConnection(conn.id);
-      setFeedback({
-        type: 'success',
-        text: `Removed "${conn.displayName}".`,
-      });
+      setConnectionToDelete(null);
+      setFeedback({ type: 'success', text: `Removed "${conn.displayName}".` });
+      toast({ variant: 'success', title: `Removed "${conn.displayName}"` });
       await loadStatus(projectId);
     } catch (err: any) {
       setFeedback({
@@ -506,9 +512,9 @@ export function CloudDeploymentsCard({
     }
   };
 
-  const handleRotateSecret = async (conn: DeployConnectionView) => {
-    if (!confirm(`Rotate webhook signing secret for "${conn.displayName}"?`)) return;
-
+  const handleConfirmRotateSecret = async () => {
+    if (!connectionToRotate) return;
+    const conn = connectionToRotate;
     try {
       setBusyId(`rotate-${conn.id}`);
       const res = await api.rotateDeploySecret(conn.id);
@@ -516,10 +522,12 @@ export function CloudDeploymentsCard({
         ...prev,
         [conn.id]: res.webhookSecret,
       }));
+      setConnectionToRotate(null);
       setFeedback({
         type: 'success',
         text: `Rotated signing secret for "${conn.displayName}".`,
       });
+      toast({ variant: 'success', title: 'Webhook secret rotated', description: conn.displayName });
     } catch (err: any) {
       setFeedback({
         type: 'error',
@@ -542,15 +550,13 @@ export function CloudDeploymentsCard({
 
   const vercelInstall = status?.project?.vercelInstallation;
   const renderInstall = status?.project?.renderInstallation;
-  const currentProjectId = projectId || status?.project?.id;
-  const currentProjectName = status?.project?.name || projectName || 'this project';
 
   return (
-    <Card className="p-6 sm:p-8 border-border bg-card/60 backdrop-blur-sm space-y-6">
-      {/* Header matching GitHub & Slack Integration Cards */}
+    <Card className="p-6 sm:p-8 border-border bg-card/70 backdrop-blur-sm space-y-6">
+      {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-4 pb-5 border-b border-border/80">
         <div className="flex items-center gap-3.5">
-          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-tr from-indigo-600 to-cyan-500 text-white border border-white/10 shadow-md">
+          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-tr from-indigo-600 to-cyan-500 text-white border border-border shadow-md shrink-0">
             <Rocket className="h-6 w-6" />
           </div>
           <div>
@@ -558,21 +564,21 @@ export function CloudDeploymentsCard({
               <h3 className="text-lg font-bold text-foreground tracking-tight">
                 Cloud Deployments (Vercel &amp; Render)
               </h3>
-              <span className="rounded-full bg-indigo-500/10 text-indigo-400 border border-indigo-500/20 px-2 py-0.5 text-[10px] font-semibold uppercase font-mono">
+              <span className="rounded-full bg-indigo-500/10 text-indigo-700 dark:text-indigo-400 border border-indigo-500/20 px-2 py-0.5 text-[10px] font-semibold uppercase font-mono">
                 1-Click Discovery
               </span>
             </div>
             <p className="text-xs text-muted-foreground mt-0.5">
-              Connect your Vercel or Render account once and pick the project/service from a dropdown for{' '}
-              <span className="font-semibold text-foreground">{currentProjectName}</span>.
+              Connect your Vercel or Render account once and pick the project/service from a
+              dropdown for <span className="font-semibold text-foreground">{currentProjectName}</span>.
             </p>
           </div>
         </div>
 
         <div className="flex items-center gap-2 shrink-0">
           {connections.length > 0 && (
-            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-500/15 border border-emerald-500/30 text-emerald-400">
-              <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-500/15 border border-emerald-500/30 text-emerald-700 dark:text-emerald-400">
+              <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
               <span>{connections.length} Linked</span>
             </span>
           )}
@@ -589,10 +595,11 @@ export function CloudDeploymentsCard({
       {/* Feedback Banner */}
       {feedback && (
         <div
+          role={feedback.type === 'error' ? 'alert' : 'status'}
           className={cn(
             'p-3.5 rounded-xl border flex items-center justify-between gap-3 text-xs',
             feedback.type === 'success'
-              ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400'
+              ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-700 dark:text-emerald-400'
               : 'bg-destructive/10 border-destructive/30 text-destructive',
           )}
         >
@@ -608,6 +615,7 @@ export function CloudDeploymentsCard({
             type="button"
             onClick={() => setFeedback(null)}
             className="opacity-70 hover:opacity-100"
+            aria-label="Dismiss message"
           >
             ✕
           </button>
@@ -615,562 +623,128 @@ export function CloudDeploymentsCard({
       )}
 
       {isLoading ? (
-        <div className="h-36 rounded-xl bg-secondary/40 border border-border/60 animate-pulse" />
-      ) : (
-        <div className="space-y-6">
-          {/* ============================================================== */}
-          {/* 1. VERCEL 1-CLICK OAUTH + PROJECT DROPDOWN                     */}
-          {/* ============================================================== */}
-          <div className="p-5 rounded-xl border border-border bg-background/50 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-border/70">
-              <div className="flex items-center gap-3">
-                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-zinc-900 text-white dark:bg-white dark:text-zinc-900 font-bold text-sm shadow-sm">
-                  ▲
-                </div>
-                <div>
-                  <div className="text-sm font-bold text-foreground flex items-center gap-2">
-                    <span>Vercel Frontend &amp; Edge</span>
-                    <span className="rounded-full bg-blue-500/10 text-blue-400 border border-blue-500/20 px-2 py-0.5 text-[10px] font-mono font-semibold uppercase">
-                      OAuth App
-                    </span>
-                  </div>
-                  <p className="text-xs text-muted-foreground">
-                    Authorize Vercel once and select your frontend project from a dropdown.
-                  </p>
-                </div>
-              </div>
-
-              {vercelInstall ? (
-                <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-500/15 border border-emerald-500/30 text-emerald-400">
-                  <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
-                  <span>Connected: {vercelInstall.accountName}</span>
-                </div>
-              ) : (
-                <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-secondary border border-border text-muted-foreground">
-                  Not Connected
-                </span>
-              )}
-            </div>
-
-            {vercelInstall ? (
-              <div className="space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-xl bg-secondary/40 border border-border">
-                  <div className="text-xs">
-                    <div className="font-bold text-foreground">
-                      {vercelInstall.accountName}
-                    </div>
-                    <div className="text-muted-foreground font-mono text-[11px]">
-                      Config ID: {vercelInstall.configurationId}
-                      {vercelInstall.teamId ? ` • Team: ${vercelInstall.teamId}` : ''}
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <Button
-                      size="xs"
-                      variant="outline"
-                      isLoading={isLoadingVercelProjects}
-                      onClick={() =>
-                        currentProjectId && loadVercelProjects(currentProjectId)
-                      }
-                      leftIcon={<RefreshCw className="h-3 w-3" />}
-                    >
-                      Refresh Projects
-                    </Button>
-                    <Button
-                      size="xs"
-                      variant="outline"
-                      isLoading={busyId === 'disconnect-vercel'}
-                      onClick={handleDisconnectVercel}
-                      className="text-destructive hover:bg-destructive/10 hover:border-destructive/30"
-                      leftIcon={<Trash2 className="h-3 w-3" />}
-                    >
-                      Disconnect
-                    </Button>
-                  </div>
-                </div>
-
-                <form
-                  onSubmit={handleLinkVercelProject}
-                  className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3"
-                >
-                  <select
-                    value={selectedVercelProjectId}
-                    onChange={(e) => setSelectedVercelProjectId(e.target.value)}
-                    className="flex-1 h-10 px-3.5 rounded-lg border border-border bg-card text-foreground text-xs sm:text-sm font-mono focus:outline-hidden focus:ring-2 focus:ring-primary"
-                  >
-                    <option value="">
-                      -- Choose a Vercel project ({vercelProjects.length} available) --
-                    </option>
-                    {vercelProjects.map((vp) => (
-                      <option key={vp.id} value={vp.id}>
-                        {vp.name}
-                        {vp.framework ? ` (${vp.framework})` : ''}
-                      </option>
-                    ))}
-                  </select>
-
-                  <Button
-                    type="submit"
-                    variant="primary"
-                    size="md"
-                    isLoading={busyId === 'link-vercel'}
-                    disabled={!selectedVercelProjectId}
-                    leftIcon={<Plus className="h-4 w-4" />}
-                  >
-                    Link &amp; Sync Project
-                  </Button>
-                </form>
-              </div>
-            ) : (
-              <div className="space-y-4">
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-                  <div className="p-3.5 rounded-xl bg-secondary/30 border border-border/80 space-y-1">
-                    <div className="flex items-center gap-1.5 text-xs font-semibold text-primary">
-                      <ShieldCheck className="h-3.5 w-3.5" />
-                      <span>Zero Manual IDs</span>
-                    </div>
-                    <p className="text-[11px] text-muted-foreground">
-                      No copying <code className="font-mono text-foreground">prj_...</code> project IDs or configuring webhook headers manually.
-                    </p>
-                  </div>
-                  <div className="p-3.5 rounded-xl bg-secondary/30 border border-border/80 space-y-1">
-                    <div className="flex items-center gap-1.5 text-xs font-semibold text-purple-400">
-                      <Lock className="h-3.5 w-3.5" />
-                      <span>Per-Project Isolated</span>
-                    </div>
-                    <p className="text-[11px] text-muted-foreground">
-                      Each user &amp; project authorizes its own Vercel account with AES-256-GCM encryption.
-                    </p>
-                  </div>
-                  <div className="p-3.5 rounded-xl bg-secondary/30 border border-border/80 space-y-1">
-                    <div className="flex items-center gap-1.5 text-xs font-semibold text-emerald-400">
-                      <Zap className="h-3.5 w-3.5" />
-                      <span>Auto 60s Sync</span>
-                    </div>
-                    <p className="text-[11px] text-muted-foreground">
-                      Works on free Hobby &amp; Pro Vercel tiers with automatic deployment correlation.
-                    </p>
-                  </div>
-                </div>
-
-                {status?.isVercelOAuthConfigured ? (
-                  <div className="flex flex-col sm:flex-row items-center justify-between gap-4 p-4 rounded-xl bg-primary/[0.04] border border-primary/20">
-                    <div>
-                      <h4 className="text-sm font-bold text-foreground">
-                        Ready to Connect Vercel
-                      </h4>
-                      <p className="text-xs text-muted-foreground mt-0.5">
-                        Click to authorize Vercel in 1 click and select your projects for{' '}
-                        <span className="font-semibold text-foreground">{currentProjectName}</span>.
-                      </p>
-                    </div>
-                    <Button
-                      type="button"
-                      isLoading={isConnectingVercelOAuth}
-                      disabled={!currentProjectId}
-                      onClick={handleConnectVercelOAuth}
-                      className="bg-zinc-900 hover:bg-zinc-800 text-white dark:bg-white dark:text-zinc-900 dark:hover:bg-zinc-200 border border-white/10 shadow-md"
-                      leftIcon={<span className="font-bold">▲</span>}
-                      rightIcon={<ExternalLink className="h-3.5 w-3.5 opacity-70" />}
-                    >
-                      Connect with Vercel
-                    </Button>
-                  </div>
-                ) : (
-                  <form
-                    onSubmit={handleConnectVercelToken}
-                    className="p-4 rounded-xl bg-secondary/30 border border-border/80 space-y-3"
-                  >
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                      <span className="text-muted-foreground">
-                        Paste a Vercel personal access token once and TracePulse will auto-discover all your Vercel projects into a dropdown (with automatic 60s sync).
-                      </span>
-                      <a
-                        href="https://vercel.com/account/tokens"
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 font-semibold text-primary hover:underline shrink-0"
-                      >
-                        <span>Get Vercel Token</span>
-                        <ExternalLink className="h-3 w-3" />
-                      </a>
-                    </div>
-
-                    <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
-                      <input
-                        type="password"
-                        value={vercelTokenInput}
-                        onChange={(e) => setVercelTokenInput(e.target.value)}
-                        placeholder="Paste Vercel Access Token..."
-                        required
-                        className="flex-1 h-9 px-3 rounded-lg border border-border bg-background text-xs font-mono"
-                      />
-                      <Button
-                        type="submit"
-                        size="sm"
-                        variant="primary"
-                        isLoading={busyId === 'connect-vercel-token'}
-                        disabled={!vercelTokenInput.trim() || !currentProjectId}
-                        leftIcon={<Key className="h-3.5 w-3.5" />}
-                      >
-                        Connect &amp; Discover Projects
-                      </Button>
-                    </div>
-                  </form>
-                )}
-              </div>
-            )}
-          </div>
-
-          {/* ============================================================== */}
-          {/* 2. RENDER 1-STEP ACCOUNT CONNECT + SERVICE DROPDOWN            */}
-          {/* ============================================================== */}
-          <div className="p-5 rounded-xl border border-border bg-background/50 space-y-4">
-            <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-border/70">
-              <div className="flex items-center gap-3">
-                <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-indigo-500/15 border border-indigo-500/30 text-indigo-400">
-                  <Server className="h-4 w-4" />
-                </div>
-                <div>
-                  <div className="text-sm font-bold text-foreground flex items-center gap-2">
-                    <span>Render Backend Services</span>
-                    <span className="rounded-full bg-indigo-500/10 text-indigo-400 border border-indigo-500/20 px-2 py-0.5 text-[10px] font-mono font-semibold uppercase">
-                      Auto-Discover
-                    </span>
-                  </div>
-                  <p className="text-xs text-muted-foreground">
-                    Authorize your Render workspace once and pick your backend service from a dropdown.
-                  </p>
-                </div>
-              </div>
-
-              {renderInstall ? (
-                <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-500/15 border border-emerald-500/30 text-emerald-400">
-                  <span className="h-2 w-2 rounded-full bg-emerald-400 animate-pulse" />
-                  <span>Connected: {renderInstall.accountName}</span>
-                </div>
-              ) : (
-                <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-secondary border border-border text-muted-foreground">
-                  Not Connected
-                </span>
-              )}
-            </div>
-
-            {renderInstall ? (
-              <div className="space-y-4">
-                <div className="flex flex-wrap items-center justify-between gap-3 p-3.5 rounded-xl bg-secondary/40 border border-border">
-                  <div className="text-xs">
-                    <div className="font-bold text-foreground">
-                      {renderInstall.accountName}
-                    </div>
-                    <div className="text-muted-foreground font-mono text-[11px]">
-                      Encrypted workspace key active • Auto-syncing every 60s
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2">
-                    <Button
-                      size="xs"
-                      variant="outline"
-                      isLoading={isLoadingRenderServices}
-                      onClick={() =>
-                        currentProjectId && loadRenderServices(currentProjectId)
-                      }
-                      leftIcon={<RefreshCw className="h-3 w-3" />}
-                    >
-                      Refresh Services
-                    </Button>
-                    <Button
-                      size="xs"
-                      variant="outline"
-                      isLoading={busyId === 'disconnect-render'}
-                      onClick={handleDisconnectRender}
-                      className="text-destructive hover:bg-destructive/10 hover:border-destructive/30"
-                      leftIcon={<Trash2 className="h-3 w-3" />}
-                    >
-                      Disconnect
-                    </Button>
-                  </div>
-                </div>
-
-                <form
-                  onSubmit={handleLinkRenderService}
-                  className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3"
-                >
-                  <select
-                    value={selectedRenderServiceId}
-                    onChange={(e) => setSelectedRenderServiceId(e.target.value)}
-                    className="flex-1 h-10 px-3.5 rounded-lg border border-border bg-card text-foreground text-xs sm:text-sm font-mono focus:outline-hidden focus:ring-2 focus:ring-primary"
-                  >
-                    <option value="">
-                      -- Choose a Render service ({renderServices.length} available) --
-                    </option>
-                    {renderServices.map((rs) => (
-                      <option key={rs.id} value={rs.id}>
-                        {rs.name}
-                        {rs.type ? ` (${rs.type})` : ''}
-                        {rs.branch ? ` • ${rs.branch}` : ''}
-                      </option>
-                    ))}
-                  </select>
-
-                  <Button
-                    type="submit"
-                    variant="primary"
-                    size="md"
-                    isLoading={busyId === 'link-render'}
-                    disabled={!selectedRenderServiceId}
-                    leftIcon={<Plus className="h-4 w-4" />}
-                  >
-                    Link &amp; Sync Service
-                  </Button>
-                </form>
-              </div>
-            ) : (
-              <form
-                onSubmit={handleConnectRender}
-                className="p-4 rounded-xl bg-secondary/30 border border-border/80 space-y-3"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                  <span className="text-muted-foreground">
-                    Render does not offer third-party OAuth yet — paste your Render API key once and TracePulse will auto-discover all your services into a dropdown.
-                  </span>
-                  <a
-                    href="https://dashboard.render.com/u/settings#api-keys"
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1 font-semibold text-primary hover:underline shrink-0"
-                  >
-                    <span>Get Render API Key</span>
-                    <ExternalLink className="h-3 w-3" />
-                  </a>
-                </div>
-
-                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
-                  <input
-                    type="password"
-                    value={renderApiKeyInput}
-                    onChange={(e) => setRenderApiKeyInput(e.target.value)}
-                    placeholder="Paste Render API Key (rnd_...)"
-                    required
-                    className="flex-1 h-9 px-3 rounded-lg border border-border bg-background text-xs font-mono"
-                  />
-                  <Button
-                    type="submit"
-                    size="sm"
-                    variant="primary"
-                    isLoading={busyId === 'connect-render'}
-                    disabled={!renderApiKeyInput.trim() || !currentProjectId}
-                    leftIcon={<Key className="h-3.5 w-3.5" />}
-                  >
-                    Connect &amp; Discover Services
-                  </Button>
-                </div>
-              </form>
-            )}
-          </div>
-
-          {/* ============================================================== */}
-          {/* 3. LINKED SERVICES / PROJECTS LIST                             */}
-          {/* ============================================================== */}
-          {connections.length > 0 && (
-            <div className="space-y-3">
-              <h4 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                Active Linked Services for {currentProjectName}
-              </h4>
-
-              <div className="divide-y divide-border/70 rounded-xl border border-border bg-background/50">
-                {connections.map((conn) => (
-                  <div
-                    key={conn.id}
-                    className="p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
-                  >
-                    <div className="space-y-1 min-w-0">
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="rounded bg-primary/10 border border-primary/20 px-1.5 py-0.5 font-mono text-[10px] font-bold text-primary">
-                          {conn.provider}
-                        </span>
-                        <span className="text-sm font-bold text-foreground">
-                          {conn.displayName}
-                        </span>
-                        {conn.externalServiceId && (
-                          <span className="text-[11px] font-mono text-muted-foreground">
-                            ({conn.externalServiceId})
-                          </span>
-                        )}
-                      </div>
-                      <div className="text-[11px] text-muted-foreground flex flex-wrap items-center gap-2">
-                        {conn.lastSyncedAt && (
-                          <span>Last synced {timeAgo(conn.lastSyncedAt)}</span>
-                        )}
-                        {conn.lastWebhookAt && (
-                          <span>• Last webhook {timeAgo(conn.lastWebhookAt)}</span>
-                        )}
-                        {conn.lastError && (
-                          <span className="text-destructive">• {conn.lastError}</span>
-                        )}
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-2 flex-wrap shrink-0">
-                      <Button
-                        variant="outline"
-                        size="xs"
-                        isLoading={busyId === `test-${conn.id}`}
-                        onClick={() => handleSimulateTest(conn)}
-                        leftIcon={<Sparkles className="h-3 w-3 text-amber-400" />}
-                      >
-                        Simulate Deploy
-                      </Button>
-
-                      {conn.provider !== 'CUSTOM' && conn.hasApiToken && (
-                        <Button
-                          variant="outline"
-                          size="xs"
-                          isLoading={busyId === `sync-${conn.id}`}
-                          onClick={() => handleSync(conn)}
-                          leftIcon={<RefreshCw className="h-3 w-3 text-primary" />}
-                        >
-                          Sync Now
-                        </Button>
-                      )}
-
-                      <Button
-                        variant="outline"
-                        size="xs"
-                        isLoading={busyId === `delete-${conn.id}`}
-                        onClick={() => handleDelete(conn)}
-                        className="text-destructive hover:bg-destructive/10 hover:border-destructive/30"
-                        leftIcon={<Trash2 className="h-3 w-3" />}
-                      >
-                        Remove
-                      </Button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {/* ============================================================== */}
-          {/* 4. ADVANCED: MANUAL SIGNED WEBHOOKS & CI/CD (COLLAPSIBLE)      */}
-          {/* ============================================================== */}
-          <div className="pt-2 border-t border-border/70">
-            <button
-              type="button"
-              onClick={() => setShowAdvanced((v) => !v)}
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-muted-foreground hover:text-foreground transition-colors"
-            >
-              {showAdvanced ? (
-                <ChevronDown className="h-3.5 w-3.5" />
-              ) : (
-                <ChevronRight className="h-3.5 w-3.5" />
-              )}
-              <Webhook className="h-3.5 w-3.5" />
-              <span>Advanced: Manual Signed Webhook URLs &amp; Custom CI/CD</span>
-            </button>
-
-            {showAdvanced && (
-              <div className="mt-4 space-y-4 p-4 rounded-xl border border-border bg-secondary/20">
-                <form
-                  onSubmit={handleCreateWebhookConnection}
-                  className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5"
-                >
-                  <select
-                    value={customProvider}
-                    onChange={(e) => setCustomProvider(e.target.value as DeployProvider)}
-                    className="h-9 px-3 rounded-lg border border-border bg-background text-xs font-mono"
-                  >
-                    <option value="VERCEL">VERCEL Webhook</option>
-                    <option value="RENDER">RENDER Webhook</option>
-                    <option value="CUSTOM">CUSTOM CI/CD</option>
-                  </select>
-                  <input
-                    type="text"
-                    value={customName}
-                    onChange={(e) => setCustomName(e.target.value)}
-                    placeholder="Service name (e.g. github-actions-api)"
-                    required
-                    className="flex-1 h-9 px-3 rounded-lg border border-border bg-background text-xs"
-                  />
-                  <Button
-                    type="submit"
-                    size="sm"
-                    variant="outline"
-                    isLoading={busyId === 'create-advanced'}
-                    disabled={!customName.trim() || !currentProjectId}
-                    leftIcon={<Plus className="h-3.5 w-3.5" />}
-                  >
-                    Generate Webhook
-                  </Button>
-                </form>
-
-                {connections.map((conn) => {
-                  const secretValue = revealedSecrets[conn.id];
-                  return (
-                    <div
-                      key={`adv-${conn.id}`}
-                      className="p-3 rounded-lg border border-border bg-background/60 space-y-2 text-[11px]"
-                    >
-                      <div className="font-semibold text-foreground">
-                        {conn.displayName} ({conn.provider})
-                      </div>
-                      <div className="flex flex-wrap items-center justify-between gap-2 font-mono text-muted-foreground break-all">
-                        <span>{conn.webhookUrl}</span>
-                        <button
-                          type="button"
-                          onClick={() => handleCopy(conn.webhookUrl, `url-${conn.id}`)}
-                          className="inline-flex items-center gap-1 text-primary hover:underline shrink-0"
-                        >
-                          {copiedKey === `url-${conn.id}` ? (
-                            <>
-                              <Check className="h-3 w-3" /> Copied
-                            </>
-                          ) : (
-                            <>
-                              <Copy className="h-3 w-3" /> Copy URL
-                            </>
-                          )}
-                        </button>
-                      </div>
-                      {conn.provider !== 'CUSTOM' && (
-                        <div className="flex flex-wrap items-center justify-between gap-2 font-mono">
-                          <span className="text-foreground">
-                            Secret: {secretValue || '••••••••••••••••••••••••'}
-                          </span>
-                          <div className="flex items-center gap-3">
-                            <button
-                              type="button"
-                              onClick={() => handleToggleSecret(conn.id)}
-                              className="inline-flex items-center gap-1 text-foreground hover:text-primary"
-                            >
-                              {secretValue ? (
-                                <>
-                                  <EyeOff className="h-3 w-3" /> Hide
-                                </>
-                              ) : (
-                                <>
-                                  <Eye className="h-3 w-3" /> Reveal
-                                </>
-                              )}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => handleRotateSecret(conn)}
-                              className="inline-flex items-center gap-1 text-amber-500 hover:underline"
-                            >
-                              <RotateCw className="h-3 w-3" /> Rotate
-                            </button>
-                          </div>
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            )}
-          </div>
+        <div className="space-y-4">
+          <Skeleton className="h-36 w-full rounded-xl" />
+          <Skeleton className="h-36 w-full rounded-xl" />
         </div>
+      ) : (
+        <Tabs value={subTab} onValueChange={(v) => setSubTab(v as typeof subTab)}>
+          <TabsList className="flex flex-wrap h-auto w-full sm:w-auto justify-start gap-1 p-1">
+            <TabsTrigger value="providers">Providers (Vercel &amp; Render)</TabsTrigger>
+            <TabsTrigger value="linked">Linked Services ({connections.length})</TabsTrigger>
+            <TabsTrigger value="webhooks">Webhooks &amp; CI/CD</TabsTrigger>
+          </TabsList>
+
+          <TabsContent value="providers" className="space-y-6 mt-4">
+            <VercelConnectionPanel
+              projectId={currentProjectId}
+              projectName={currentProjectName}
+              installation={vercelInstall}
+              isOAuthConfigured={status?.isVercelOAuthConfigured}
+              projects={vercelProjects}
+              isLoadingProjects={isLoadingVercelProjects}
+              isConnectingOAuth={isConnectingVercelOAuth}
+              busyId={busyId}
+              onConnectOAuth={handleConnectVercelOAuth}
+              onConnectToken={handleConnectVercelToken}
+              onRefreshProjects={() => currentProjectId && loadVercelProjects(currentProjectId)}
+              onLinkProject={handleLinkVercelProject}
+              onRequestDisconnect={() => setConfirmDisconnectVercel(true)}
+            />
+
+            <RenderConnectionPanel
+              projectId={currentProjectId}
+              installation={renderInstall}
+              services={renderServices}
+              isLoadingServices={isLoadingRenderServices}
+              busyId={busyId}
+              onConnectAccount={handleConnectRender}
+              onRefreshServices={() => currentProjectId && loadRenderServices(currentProjectId)}
+              onLinkService={handleLinkRenderService}
+              onRequestDisconnect={() => setConfirmDisconnectRender(true)}
+            />
+          </TabsContent>
+
+          <TabsContent value="linked" className="mt-4">
+            <DeployConnectionsList
+              projectName={currentProjectName}
+              connections={connections}
+              busyId={busyId}
+              onSimulateTest={handleSimulateTest}
+              onSync={handleSync}
+              onRequestDelete={setConnectionToDelete}
+            />
+          </TabsContent>
+
+          <TabsContent value="webhooks" className="mt-4">
+            <AdvancedWebhooksPanel
+              projectId={currentProjectId}
+              connections={connections}
+              revealedSecrets={revealedSecrets}
+              copiedKey={copiedKey}
+              busyId={busyId}
+              onCreateWebhook={handleCreateWebhookConnection}
+              onToggleSecret={handleToggleSecret}
+              onRequestRotateSecret={setConnectionToRotate}
+              onCopy={handleCopy}
+            />
+          </TabsContent>
+        </Tabs>
       )}
+
+      {/* Confirmation Dialogs */}
+      <ConfirmDialog
+        open={confirmDisconnectVercel}
+        onOpenChange={setConfirmDisconnectVercel}
+        title="Disconnect Vercel account?"
+        description={`Disconnecting Vercel from "${currentProjectName}" will stop automatic deployment syncing for linked Vercel projects.`}
+        confirmLabel="Disconnect Vercel"
+        isLoading={busyId === 'disconnect-vercel'}
+        onConfirm={handleDisconnectVercel}
+      />
+
+      <ConfirmDialog
+        open={confirmDisconnectRender}
+        onOpenChange={setConfirmDisconnectRender}
+        title="Disconnect Render workspace?"
+        description={`Disconnecting Render from "${currentProjectName}" will stop automatic deployment syncing for linked Render services.`}
+        confirmLabel="Disconnect Render"
+        isLoading={busyId === 'disconnect-render'}
+        onConfirm={handleDisconnectRender}
+      />
+
+      <ConfirmDialog
+        open={Boolean(connectionToDelete)}
+        onOpenChange={(open) => {
+          if (!open) setConnectionToDelete(null);
+        }}
+        title="Remove deployment connection?"
+        description={
+          connectionToDelete
+            ? `Remove "${connectionToDelete.displayName}" (${connectionToDelete.provider}) from ${currentProjectName}?`
+            : ''
+        }
+        confirmLabel="Remove Connection"
+        isLoading={Boolean(connectionToDelete && busyId === `delete-${connectionToDelete.id}`)}
+        onConfirm={handleConfirmDelete}
+      />
+
+      <ConfirmDialog
+        open={Boolean(connectionToRotate)}
+        onOpenChange={(open) => {
+          if (!open) setConnectionToRotate(null);
+        }}
+        title="Rotate webhook signing secret?"
+        description={
+          connectionToRotate
+            ? `Rotating the signing secret for "${connectionToRotate.displayName}" will immediately invalidate the previous secret in any CI/CD webhook configuration.`
+            : ''
+        }
+        confirmLabel="Rotate Secret"
+        variant="default"
+        isLoading={Boolean(connectionToRotate && busyId === `rotate-${connectionToRotate.id}`)}
+        onConfirm={handleConfirmRotateSecret}
+      />
     </Card>
   );
 }

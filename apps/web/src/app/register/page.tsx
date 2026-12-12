@@ -78,15 +78,15 @@ function RegisterForm() {
         </>
       }
       bottomMeta={
-        <div className="mt-8 flex items-center gap-4 text-[11px] text-muted-foreground font-sans">
+        <div className="mt-8 flex items-center gap-2.5 text-[11px] text-muted-foreground font-sans">
           <span className="flex items-center gap-1.5">
-            <Zap className="h-3.5 w-3.5 text-amber-500" />
+            <Zap className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
             Instant Setup
           </span>
-          <span className="h-1 w-1 rounded-full bg-border" />
+          <span aria-hidden="true">•</span>
           <span className="flex items-center gap-1.5">
-            <ShieldCheck className="h-3.5 w-3.5 text-emerald-500" />
-            Free & Open-Source
+            <ShieldCheck className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+            Free &amp; Open-Source
           </span>
         </div>
       }
@@ -108,7 +108,7 @@ function RegisterForm() {
       </div>
 
       {/* Email Registration Form */}
-      <form onSubmit={handleEmailSubmit} className="space-y-4">
+      <form onSubmit={handleEmailSubmit} noValidate className="space-y-4">
         <div>
           <label
             htmlFor="register-name"
@@ -125,6 +125,7 @@ function RegisterForm() {
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="Ada Lovelace"
+              disabled={isLoading}
               className="w-full h-9 pl-9 pr-3 rounded-lg border border-border/80 bg-background/50 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary focus:border-primary transition-colors"
             />
           </div>
@@ -144,9 +145,12 @@ function RegisterForm() {
               type="email"
               autoComplete="email"
               value={email}
-              onChange={(e) => setEmail(e.target.value)}
+              onChange={(e) => {
+                setEmail(e.target.value);
+                if (error) setError(null);
+              }}
               placeholder="you@company.com"
-              required
+              disabled={isLoading}
               className="w-full h-9 pl-9 pr-3 rounded-lg border border-border/80 bg-background/50 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary focus:border-primary transition-colors"
             />
           </div>
@@ -166,10 +170,12 @@ function RegisterForm() {
               type={showPassword ? 'text' : 'password'}
               autoComplete="new-password"
               value={password}
-              onChange={(e) => setPassword(e.target.value)}
+              onChange={(e) => {
+                setPassword(e.target.value);
+                if (error) setError(null);
+              }}
               placeholder="••••••••"
-              required
-              minLength={6}
+              disabled={isLoading}
               className="w-full h-9 pl-9 pr-9 rounded-lg border border-border/80 bg-background/50 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary focus:border-primary transition-colors"
             />
             <button
@@ -190,11 +196,12 @@ function RegisterForm() {
 
         <Button
           type="submit"
+          size="md"
           isLoading={isLoading}
-          className="w-full h-9 text-xs font-semibold mt-2"
+          className="w-full h-9 text-xs font-semibold mt-2 gap-2"
         >
           <span>Create Account</span>
-          <ArrowRight className="h-3.5 w-3.5 ml-1" />
+          <ArrowRight className="h-3.5 w-3.5" />
         </Button>
       </form>
     </AuthCardLayout>

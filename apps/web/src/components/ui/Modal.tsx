@@ -1,8 +1,10 @@
 'use client';
 
-import React, { useEffect } from 'react';
+import React, { useEffect, useId, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { X } from 'lucide-react';
 import { cn } from '@/lib/utils';
+import { acquireScrollLock } from '@/lib/scroll-lock';
 
 export interface ModalProps {
   isOpen: boolean;
@@ -21,23 +23,36 @@ export function Modal({
   children,
   maxWidth = '3xl',
 }: ModalProps) {
+  const titleId = useId();
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const [mounted, setMounted] = useState(false);
+
   useEffect(() => {
+    setMounted(true);
+  }, []);
+
+  useEffect(() => {
+    if (!isOpen || !mounted) return;
+
+    const releaseLock = acquireScrollLock();
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && isOpen) {
+      if (e.key === 'Escape') {
         onClose();
       }
     };
-    if (isOpen) {
-      document.body.style.overflow = 'hidden';
-    }
     window.addEventListener('keydown', handleKeyDown);
+
+    if (dialogRef.current && !dialogRef.current.contains(document.activeElement)) {
+      dialogRef.current.focus();
+    }
+
     return () => {
-      document.body.style.overflow = '';
+      releaseLock();
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [isOpen, onClose]);
+  }, [isOpen, mounted, onClose]);
 
-  if (!isOpen) return null;
+  if (!isOpen || !mounted) return null;
 
   const maxWidthClass =
     {
@@ -51,25 +66,31 @@ export function Modal({
       '5xl': 'max-w-6xl',
     }[maxWidth] || 'max-w-4xl';
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 overflow-y-auto animate-in fade-in-0 duration-150">
+  return createPortal(
+    <div className="fixed inset-0 z-[70] flex items-center justify-center p-4 sm:p-6 overflow-y-auto animate-in fade-in-0 duration-150">
       {/* Backdrop */}
       <div
-        className="fixed inset-0 bg-black/80 backdrop-blur-md transition-opacity"
+        className="fixed inset-0 bg-black/75 backdrop-blur-sm transition-opacity"
         onClick={onClose}
+        aria-hidden="true"
       />
 
       {/* Dialog Window */}
       <div
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={title ? titleId : undefined}
+        tabIndex={-1}
         className={cn(
-          'relative w-full rounded-2xl border border-border bg-card shadow-2xl text-foreground z-10 flex flex-col max-h-[90vh] overflow-hidden specular-card animate-in zoom-in-95 duration-150',
+          'relative w-full rounded-2xl border border-border bg-card shadow-2xl text-foreground z-10 flex flex-col max-h-[90vh] overflow-hidden specular-card animate-in zoom-in-95 duration-150 focus:outline-none',
           maxWidthClass,
         )}
       >
         {/* Header */}
         {(title || subtitle) && (
           <div className="flex items-start justify-between border-b border-border/80 px-6 py-4 bg-muted/20">
-            <div>
+            <div id={title ? titleId : undefined} className="min-w-0 pr-4">
               {typeof title === 'string' ? (
                 <h3 className="text-base font-semibold text-foreground tracking-tight">
                   {title}
@@ -82,8 +103,9 @@ export function Modal({
               )}
             </div>
             <button
+              type="button"
               onClick={onClose}
-              className="rounded-lg p-1.5 text-muted-foreground hover:text-foreground hover:bg-accent transition-colors"
+              className="rounded-lg p-1.5 text-muted-foreground hover:text-foreground hover:bg-accent transition-colors shrink-0"
               aria-label="Close modal"
             >
               <X className="h-4 w-4" />
@@ -94,6 +116,7 @@ export function Modal({
         {/* Content */}
         <div className="flex-1 overflow-y-auto p-6">{children}</div>
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }

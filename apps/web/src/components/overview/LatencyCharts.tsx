@@ -35,13 +35,13 @@ export function LatencyCharts({ services }: LatencyChartsProps) {
           </div>
           <div className="flex items-center gap-3 text-[11px] font-mono">
             <span className="flex items-center gap-1.5 text-primary font-medium">
-              <span className="h-2 w-2 rounded-xs bg-primary" /> P50
+              <span className="h-2 w-2 rounded-sm bg-primary" /> P50
             </span>
             <span className="flex items-center gap-1.5 text-amber-700 dark:text-amber-400 font-medium">
-              <span className="h-2 w-2 rounded-xs bg-amber-500" /> P95
+              <span className="h-2 w-2 rounded-sm bg-amber-500" /> P95
             </span>
             <span className="flex items-center gap-1.5 text-destructive font-medium">
-              <span className="h-2 w-2 rounded-xs bg-destructive" /> P99
+              <span className="h-2 w-2 rounded-sm bg-destructive" /> P99
             </span>
           </div>
         </div>
@@ -100,7 +100,7 @@ export function LatencyCharts({ services }: LatencyChartsProps) {
         <div className="flex items-center justify-between mb-4">
           <div>
             <h3 className="text-sm font-bold text-foreground flex items-center gap-2">
-              <TrendingUp className="h-4 w-4 text-emerald-400" />
+              <TrendingUp className="h-4 w-4 text-emerald-600 dark:text-emerald-400" />
               Throughput &amp; Error Intensity
             </h3>
             <p className="text-xs text-muted-foreground mt-0.5">

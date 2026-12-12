@@ -5,29 +5,28 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import {
   AlertTriangle,
-  Building2,
   Check,
   Copy,
   ExternalLink,
   FolderGit2,
   Github,
-  Key,
-  Layers,
-  Settings,
-  ShieldAlert,
   Trash2,
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/card';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
+import { useToast } from '@/components/ui/Toast';
 
 function ProjectSettingsContent() {
   const router = useRouter();
   const { activeProject, projects, refreshUser } = useAuth();
+  const { toast } = useToast();
 
   const [copiedId, setCopiedId] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const [deleteError, setDeleteError] = useState<string | null>(null);
 
   const handleCopyId = () => {
@@ -37,30 +36,34 @@ function ProjectSettingsContent() {
     setTimeout(() => setCopiedId(false), 2000);
   };
 
-  const handleDeleteProject = async () => {
+  const handleRequestDelete = () => {
     if (!activeProject?.id) return;
-
     if (projects.length <= 1) {
       setDeleteError('You cannot delete your only project. Create another project first.');
       return;
     }
+    setDeleteError(null);
+    setConfirmDeleteOpen(true);
+  };
 
-    if (
-      !window.confirm(
-        `Are you sure you want to permanently delete project "${activeProject.name}"? This will delete all associated API keys, incidents, and alert configurations.`,
-      )
-    ) {
-      return;
-    }
+  const handleConfirmDelete = async () => {
+    if (!activeProject?.id) return;
+    const deletedName = activeProject.name;
 
     try {
       setIsDeleting(true);
       setDeleteError(null);
       await api.deleteProject(activeProject.id);
+      setConfirmDeleteOpen(false);
       await refreshUser();
+      toast({
+        variant: 'success',
+        title: `Project "${deletedName}" deleted`,
+      });
       router.push('/');
     } catch (err: any) {
       setDeleteError(err?.message || 'Failed to delete project.');
+      setConfirmDeleteOpen(false);
     } finally {
       setIsDeleting(false);
     }
@@ -87,7 +90,10 @@ function ProjectSettingsContent() {
       </div>
 
       {deleteError && (
-        <div className="p-3 text-xs rounded-xl border border-rose-500/30 bg-rose-500/10 text-rose-500 flex items-center gap-2">
+        <div
+          role="alert"
+          className="p-3 text-xs rounded-xl border border-destructive/30 bg-destructive/10 text-destructive flex items-center gap-2"
+        >
           <AlertTriangle className="h-4 w-4 shrink-0" />
           <span>{deleteError}</span>
         </div>
@@ -116,15 +122,22 @@ function ProjectSettingsContent() {
         </div>
 
         <div>
-          <label className="block text-xs text-muted-foreground mb-1">Project ID (UUID)</label>
+          <label
+            htmlFor="project-uuid"
+            className="block text-xs text-muted-foreground mb-1"
+          >
+            Project ID (UUID)
+          </label>
           <div className="flex items-center gap-2">
             <input
+              id="project-uuid"
               type="text"
               readOnly
               value={activeProject.id}
               className="w-full h-9 px-3 rounded-lg border border-border bg-muted/40 font-mono text-xs text-foreground focus:outline-none select-all"
             />
             <Button
+              type="button"
               variant="outline"
               size="sm"
               onClick={handleCopyId}
@@ -138,7 +151,7 @@ function ProjectSettingsContent() {
 
       {/* GitHub Integration Status Card */}
       <Card className="p-6 border-border/80 bg-card/60 backdrop-blur-md specular-card space-y-4">
-        <div className="flex items-center justify-between">
+        <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <Github className="h-4 w-4 text-primary" />
             <h2 className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
@@ -154,14 +167,14 @@ function ProjectSettingsContent() {
         </div>
 
         {activeProject.githubRepoOwner && activeProject.githubRepoName ? (
-          <div className="p-3 rounded-xl border border-emerald-500/25 bg-emerald-500/10 text-xs text-emerald-600 dark:text-emerald-400 flex items-center justify-between">
-            <div className="flex items-center gap-2">
-              <FolderGit2 className="h-4 w-4" />
-              <span className="font-mono font-medium">
+          <div className="p-3 rounded-xl border border-emerald-500/25 bg-emerald-500/10 text-xs text-emerald-700 dark:text-emerald-400 flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <FolderGit2 className="h-4 w-4 shrink-0" />
+              <span className="font-mono font-medium truncate">
                 {activeProject.githubRepoOwner}/{activeProject.githubRepoName}
               </span>
             </div>
-            <span className="text-[10px] uppercase font-semibold bg-emerald-500/20 px-2 py-0.5 rounded">
+            <span className="text-[10px] uppercase font-semibold bg-emerald-500/20 px-2 py-0.5 rounded shrink-0">
               Connected
             </span>
           </div>
@@ -174,35 +187,47 @@ function ProjectSettingsContent() {
       </Card>
 
       {/* Danger Zone */}
-      <Card className="p-6 border-rose-500/30 bg-rose-500/5 backdrop-blur-md space-y-4">
+      <Card className="p-6 border-destructive/30 bg-destructive/5 backdrop-blur-md space-y-4">
         <div>
-          <h2 className="text-xs font-semibold uppercase tracking-wider text-rose-500">
+          <h2 className="text-xs font-semibold uppercase tracking-wider text-destructive">
             Danger Zone
           </h2>
           <p className="text-xs text-muted-foreground mt-1">
-            Permanently delete project {activeProject.name}. All traces, incidents, alert rules, and
-            ingestion keys under this project will be removed.
+            Permanently delete project <strong>{activeProject.name}</strong>. All traces, incidents,
+            alert rules, and ingestion keys under this project will be removed.
           </p>
         </div>
 
-        <div className="flex items-center justify-between pt-2">
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-2">
           <span className="text-xs text-muted-foreground">
             {projects.length <= 1
               ? 'Cannot delete your only remaining project.'
               : 'This action is immediate and non-reversible.'}
           </span>
           <Button
+            type="button"
             variant="destructive"
             size="sm"
-            onClick={handleDeleteProject}
+            onClick={handleRequestDelete}
             disabled={projects.length <= 1 || isDeleting}
             isLoading={isDeleting}
+            className="disabled:opacity-65"
             leftIcon={<Trash2 className="h-3.5 w-3.5" />}
           >
             Delete Project
           </Button>
         </div>
       </Card>
+
+      <ConfirmDialog
+        open={confirmDeleteOpen}
+        onOpenChange={setConfirmDeleteOpen}
+        title={`Delete "${activeProject.name}"?`}
+        description="This will permanently delete all associated ingestion API keys, incidents, alerts, and deployment connections. This action cannot be undone."
+        confirmLabel="Delete Project"
+        isLoading={isDeleting}
+        onConfirm={handleConfirmDelete}
+      />
     </div>
   );
 }

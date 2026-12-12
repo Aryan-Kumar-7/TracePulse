@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   Check,
@@ -41,6 +41,12 @@ export function SpanDrawer({
   const [activeTab, setActiveTab] = useState<'overview' | 'attributes' | 'events' | 'raw'>('overview');
   const [attrFilter, setAttrFilter] = useState('');
   const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    setActiveTab('overview');
+    setAttrFilter('');
+    setCopied(false);
+  }, [span?.spanId]);
 
   if (!span) return null;
 
@@ -149,7 +155,7 @@ export function SpanDrawer({
               className={cn(
                 'px-3 py-1 rounded-md text-xs font-medium transition-colors',
                 activeTab === tab.id
-                  ? 'bg-secondary text-foreground border border-border shadow-xs'
+                  ? 'bg-secondary text-foreground border border-border shadow-sm'
                   : 'text-muted-foreground hover:text-foreground hover:bg-accent/40',
               )}
             >

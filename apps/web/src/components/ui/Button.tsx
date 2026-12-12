@@ -10,26 +10,26 @@ const buttonVariants = cva(
     variants: {
       variant: {
         default:
-          'bg-primary text-primary-foreground shadow-sm shadow-blue-500/25 hover:bg-primary/90 border border-blue-400/20',
+          'bg-primary text-primary-foreground shadow-sm shadow-primary/20 hover:bg-primary/90 border border-primary/20',
         primary:
-          'bg-primary text-primary-foreground shadow-sm shadow-blue-500/25 hover:bg-primary/90 border border-blue-400/20',
+          'bg-primary text-primary-foreground shadow-sm shadow-primary/20 hover:bg-primary/90 border border-primary/20',
         destructive:
           'bg-destructive/15 text-destructive border border-destructive/30 hover:bg-destructive/25 shadow-sm shadow-destructive/10',
         danger:
           'bg-destructive/15 text-destructive border border-destructive/30 hover:bg-destructive/25 shadow-sm shadow-destructive/10',
         outline:
-          'border border-border bg-card/60 hover:bg-accent hover:text-accent-foreground text-foreground/80 shadow-xs backdrop-blur-xs',
+          'border border-border bg-card/80 hover:bg-accent hover:text-accent-foreground text-foreground/85 shadow-sm backdrop-blur-sm',
         secondary:
-          'bg-secondary text-secondary-foreground hover:bg-secondary/80 border border-border/60 shadow-xs',
+          'bg-secondary text-secondary-foreground hover:bg-secondary/80 border border-border/60 shadow-sm',
         ghost:
           'hover:bg-accent hover:text-accent-foreground text-muted-foreground hover:text-foreground',
         link:
           'text-primary underline-offset-4 hover:underline',
         telemetry:
-          'bg-card text-foreground border border-border hover:border-slate-300 dark:hover:border-white/[0.18] hover:bg-accent/50 shadow-xs specular-card-subtle',
+          'bg-card text-foreground border border-border hover:border-foreground/20 hover:bg-accent/50 shadow-sm specular-card-subtle',
       },
       size: {
-        default: 'h-8 px-3 py-1.5',
+        default: 'h-8 px-3 py-1.5 gap-1.5',
         xs: 'h-6 px-2 text-[11px] rounded-md gap-1',
         sm: 'h-7 px-2.5 text-xs rounded-md gap-1.5',
         md: 'h-8 px-3.5 py-1.5 text-xs rounded-lg gap-2',

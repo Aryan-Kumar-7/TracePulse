@@ -1,23 +1,36 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useId, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
-import {
-  AlertTriangle,
-  Check,
-  CheckCircle2,
-  Copy,
-  Info,
-  ShieldAlert,
-  Sparkles,
-  Terminal,
-} from 'lucide-react';
+import { AlertTriangle, Check, Copy, Terminal } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { Checkbox } from '@/components/ui/checkbox';
-import { Card } from '@/components/ui/card';
 
 export interface MarkdownPostMortemProps {
   content: string;
+}
+
+function extractNodeText(node: React.ReactNode): string {
+  if (typeof node === 'string' || typeof node === 'number') {
+    return String(node);
+  }
+  if (Array.isArray(node)) {
+    return node.map(extractNodeText).join('');
+  }
+  if (React.isValidElement<{ children?: React.ReactNode }>(node)) {
+    return extractNodeText(node.props.children);
+  }
+  return '';
+}
+
+function stripChecklistPrefix(node: React.ReactNode, prefixLength: number): React.ReactNode {
+  if (typeof node === 'string') {
+    return node.slice(prefixLength);
+  }
+  if (Array.isArray(node) && node.length > 0 && typeof node[0] === 'string') {
+    return [node[0].slice(prefixLength), ...node.slice(1)];
+  }
+  return node;
 }
 
 function CodeBlock({
@@ -28,7 +41,7 @@ function CodeBlock({
   className?: string;
 }) {
   const [copied, setCopied] = useState(false);
-  const text = String(children).replace(/\n$/, '');
+  const text = extractNodeText(children).replace(/\n$/, '');
 
   const copyToClipboard = () => {
     navigator.clipboard.writeText(text);
@@ -43,20 +56,21 @@ function CodeBlock({
     text.toLowerCase().includes('where ');
 
   return (
-    <div className="relative my-3 rounded-xl border border-border bg-[#05070a] overflow-hidden group shadow-inner">
-      <div className="flex items-center justify-between px-3.5 py-1.5 border-b border-border/80 bg-secondary/60 text-xs text-muted-foreground">
+    <div className="relative my-3 rounded-xl border border-zinc-800 bg-zinc-950 overflow-hidden group shadow-inner">
+      <div className="flex items-center justify-between px-3.5 py-1.5 border-b border-zinc-800 bg-zinc-900/90 text-xs text-zinc-400">
         <div className="flex items-center gap-1.5 font-mono text-[11px]">
-          <Terminal className="h-3 w-3 text-primary" />
+          <Terminal className="h-3 w-3 text-blue-400" />
           <span>{isSql ? 'query-snapshot.sql' : 'telemetry-snippet'}</span>
         </div>
         <button
+          type="button"
           onClick={copyToClipboard}
-          className="flex items-center gap-1 px-2 py-0.5 rounded bg-card hover:bg-accent text-muted-foreground hover:text-foreground transition-colors text-[11px] font-mono border border-border/60"
+          className="flex items-center gap-1 px-2 py-0.5 rounded bg-zinc-800 hover:bg-zinc-700 text-zinc-300 hover:text-white transition-colors text-[11px] font-mono border border-zinc-700"
         >
           {copied ? (
             <>
-              <Check className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
-              <span className="text-emerald-600 dark:text-emerald-400 font-semibold">Copied</span>
+              <Check className="h-3 w-3 text-emerald-400" />
+              <span className="text-emerald-400 font-semibold">Copied</span>
             </>
           ) : (
             <>
@@ -66,7 +80,7 @@ function CodeBlock({
           )}
         </button>
       </div>
-      <div className="p-3.5 overflow-x-auto font-mono text-xs text-slate-100 leading-relaxed">
+      <div className="p-3.5 overflow-x-auto font-mono text-xs text-zinc-100 leading-relaxed">
         <pre className={className}>
           <code>{children}</code>
         </pre>
@@ -76,7 +90,7 @@ function CodeBlock({
 }
 
 export function MarkdownPostMortem({ content }: MarkdownPostMortemProps) {
-  // Local state for interactive checklist items: index -> boolean
+  const instanceId = useId();
   const [checkedItems, setCheckedItems] = useState<Record<string, boolean>>({});
 
   const toggleCheck = (id: string, initialChecked: boolean) => {
@@ -89,7 +103,8 @@ export function MarkdownPostMortem({ content }: MarkdownPostMortemProps) {
   if (!content) {
     return (
       <div className="p-8 text-center text-muted-foreground italic text-xs">
-        No post-mortem report synthesized yet. Click &quot;Re-Diagnose with AI&quot; to generate an automated root-cause analysis.
+        No post-mortem report synthesized yet. Click &quot;Re-Diagnose AI&quot; to generate an
+        automated root-cause analysis.
       </div>
     );
   }
@@ -118,25 +133,20 @@ export function MarkdownPostMortem({ content }: MarkdownPostMortemProps) {
           p: ({ children }) => (
             <div className="text-foreground/80 leading-relaxed my-2">{children}</div>
           ),
-          ul: ({ children }) => (
-            <ul className="space-y-1.5 my-2.5 pl-1 list-none">{children}</ul>
-          ),
+          ul: ({ children }) => <ul className="space-y-1.5 my-2.5 pl-1 list-none">{children}</ul>,
           ol: ({ children }) => (
             <ol className="space-y-1.5 my-2.5 pl-4 list-decimal text-muted-foreground">{children}</ol>
           ),
           li: ({ children }) => {
-            const rawText = String(children);
+            const rawText = extractNodeText(children);
             const isTodoUnchecked = rawText.startsWith('[ ] ');
             const isTodoChecked = rawText.startsWith('[x] ') || rawText.startsWith('[X] ');
 
             if (isTodoUnchecked || isTodoChecked) {
-              const currentId = `check-${itemCounter++}`;
+              const currentId = `${instanceId}-check-${itemCounter++}`;
               const isChecked =
-                checkedItems[currentId] !== undefined
-                  ? checkedItems[currentId]
-                  : isTodoChecked;
-
-              const cleanLabel = rawText.slice(4);
+                checkedItems[currentId] !== undefined ? checkedItems[currentId] : isTodoChecked;
+              const cleanContent = stripChecklistPrefix(children, 4);
 
               return (
                 <li className="flex items-start gap-2.5 py-1 text-xs sm:text-sm">
@@ -156,7 +166,7 @@ export function MarkdownPostMortem({ content }: MarkdownPostMortemProps) {
                         : 'text-foreground font-medium',
                     )}
                   >
-                    {cleanLabel}
+                    {cleanContent}
                   </label>
                 </li>
               );
@@ -165,13 +175,14 @@ export function MarkdownPostMortem({ content }: MarkdownPostMortemProps) {
             return (
               <li className="flex items-start gap-2 text-foreground/80 text-xs sm:text-sm">
                 <span className="w-1.5 h-1.5 rounded-full bg-primary/60 shrink-0 mt-2" />
-                <span className="flex-1">{children}</span>
+                <span className="flex-1 min-w-0">{children}</span>
               </li>
             );
           },
           pre: ({ children }) => <>{children}</>,
           code: ({ className, children, ...props }: any) => {
-            const isMultiLine = String(children).includes('\n');
+            const text = extractNodeText(children);
+            const isMultiLine = text.includes('\n');
             const hasLang = Boolean(className && className.startsWith('language-'));
             const isBlock = isMultiLine || hasLang;
 

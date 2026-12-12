@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Background,
   BackgroundVariant,
@@ -81,7 +81,6 @@ function InnerServiceMapCanvas({
       selectedNodeId,
       selectedEdgeId,
       searchQuery,
-      layoutNonce,
     ],
   );
 
@@ -91,6 +90,7 @@ function InnerServiceMapCanvas({
   const [flowEdges, setFlowEdges, onEdgesChange] = useEdgesState<TrafficFlowEdge>(
     laidOut.edges,
   );
+  const hasFittedOnceRef = useRef(false);
 
   // Sync focus/search/metric updates without overriding user-dragged positions
   useEffect(() => {
@@ -112,14 +112,27 @@ function InnerServiceMapCanvas({
     setFlowEdges(laidOut.edges);
   }, [laidOut, setFlowNodes, setFlowEdges]);
 
-  // Snap to fresh Dagre layout & fit viewport on reset, direction switch, or node count change
+  // Snap to fresh Dagre layout & fit viewport on initial load, explicit Fit click, or direction switch
   useEffect(() => {
+    if (apiNodes.length === 0) return;
     setFlowNodes(laidOut.nodes);
     const t = setTimeout(() => {
-      fitView({ padding: 0.18, duration: 280 });
+      fitView({ padding: 0.18, duration: hasFittedOnceRef.current ? 280 : 0 });
+      hasFittedOnceRef.current = true;
     }, 50);
     return () => clearTimeout(t);
-  }, [layoutNonce, direction, apiNodes.length, fitView]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [layoutNonce, direction, fitView]);
+
+  useEffect(() => {
+    if (apiNodes.length > 0 && !hasFittedOnceRef.current) {
+      const t = setTimeout(() => {
+        fitView({ padding: 0.18, duration: 0 });
+        hasFittedOnceRef.current = true;
+      }, 50);
+      return () => clearTimeout(t);
+    }
+  }, [apiNodes.length, fitView]);
 
   const handleNodeClick: NodeMouseHandler<ServiceFlowNode> = useCallback(
     (_event, node) => {

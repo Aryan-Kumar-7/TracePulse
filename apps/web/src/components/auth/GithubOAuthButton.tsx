@@ -48,7 +48,7 @@ export function GithubOAuthButton({
       aria-busy={isRedirecting}
       leftIcon={<Github className="h-4 w-4 text-foreground shrink-0" />}
       className={cn(
-        'w-full h-10 rounded-xl border border-border/80 bg-secondary/80 text-xs font-semibold text-foreground hover:bg-secondary hover:border-slate-300 dark:hover:border-white/20 shadow-xs gap-2.5',
+        'w-full h-10 rounded-xl border border-border/80 bg-secondary/80 text-xs font-semibold text-foreground hover:bg-secondary hover:border-foreground/20 shadow-sm gap-2.5',
         className,
       )}
     >

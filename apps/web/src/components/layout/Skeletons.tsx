@@ -138,7 +138,7 @@ export function TraceExplorerSkeleton() {
                 className="w-5/12 flex items-center gap-2"
                 style={{ paddingLeft: `${item.depth * 20}px` }}
               >
-                <Skeleton className="h-3 w-3 rounded-xs" />
+                <Skeleton className="h-3 w-3 rounded-sm" />
                 <Skeleton className="h-4 w-20 rounded-md" />
                 <Skeleton className="h-3 w-32" />
               </div>
@@ -170,7 +170,7 @@ export function IncidentListSkeleton() {
       <div className="flex justify-between p-3 rounded-xl border border-border bg-card">
         <div className="flex gap-2">
           {[1, 2, 3, 4].map((i) => (
-            <Skeleton key={i} className="h-7 w-18 rounded-lg" />
+            <Skeleton key={i} className="h-7 w-16 rounded-lg" />
           ))}
         </div>
         <Skeleton className="h-7 w-60 rounded-lg" />

@@ -1,33 +1,32 @@
 'use client';
 
-import React, { Suspense, useEffect, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import {
   AlertCircle,
   Check,
   CheckCircle2,
-  Clock,
   Code2,
   Copy,
-  ExternalLink,
   Key,
   Plus,
   RefreshCw,
-  Shield,
   ShieldAlert,
-  Terminal,
   Trash2,
-  Zap,
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
 import type { ApiKeyItem } from '@/lib/types';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/card';
+import { ConfirmDialog } from '@/components/ui/ConfirmDialog';
 import { Modal } from '@/components/ui/Modal';
-import { cn } from '@/lib/utils';
+import { Skeleton } from '@/components/ui/skeleton';
+import { useToast } from '@/components/ui/Toast';
+import { cn, formatDateTime } from '@/lib/utils';
 
 function ApiKeysContent() {
-  const { activeProject } = useAuth();
+  const { activeProject, isLoading: authLoading } = useAuth();
+  const { toast } = useToast();
 
   const [keys, setKeys] = useState<ApiKeyItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -36,64 +35,112 @@ function ApiKeysContent() {
   // Generate modal state
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [keyName, setKeyName] = useState('');
-  const [rateLimit, setRateLimit] = useState(1000);
+  const [rateLimitInput, setRateLimitInput] = useState('1000');
+  const [modalError, setModalError] = useState<string | null>(null);
   const [isCreating, setIsCreating] = useState(false);
   const [newlyCreatedKey, setNewlyCreatedKey] = useState<ApiKeyItem | null>(null);
+
+  // Revoke confirm dialog state
+  const [keyToRevoke, setKeyToRevoke] = useState<ApiKeyItem | null>(null);
+  const [revokingId, setRevokingId] = useState<string | null>(null);
+
   const [copiedKey, setCopiedKey] = useState(false);
   const [copiedSnippet, setCopiedSnippet] = useState(false);
   const [snippetTab, setSnippetTab] = useState<'bash' | 'nodejs' | 'python' | 'collector'>('bash');
 
-  const fetchKeys = async () => {
-    if (!activeProject?.id) return;
+  const requestSeqRef = useRef(0);
+
+  const fetchKeys = useCallback(async () => {
+    if (authLoading) return;
+    const seq = ++requestSeqRef.current;
+
+    if (!activeProject?.id) {
+      setKeys([]);
+      setIsLoading(false);
+      return;
+    }
+
     try {
       setIsLoading(true);
       setError(null);
       const res = await api.getProjectApiKeys(activeProject.id);
+      if (requestSeqRef.current !== seq) return;
       setKeys(res);
     } catch (err: any) {
+      if (requestSeqRef.current !== seq) return;
       setError(err?.message || 'Failed to load project API keys.');
     } finally {
-      setIsLoading(false);
+      if (requestSeqRef.current === seq) {
+        setIsLoading(false);
+      }
     }
-  };
+  }, [authLoading, activeProject?.id]);
 
   useEffect(() => {
+    setKeys([]);
+    setError(null);
     fetchKeys();
-  }, [activeProject?.id]);
+  }, [fetchKeys]);
+
+  const openGenerateModal = () => {
+    setNewlyCreatedKey(null);
+    setKeyName('');
+    setRateLimitInput('1000');
+    setModalError(null);
+    setIsModalOpen(true);
+  };
 
   const handleGenerateKey = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!activeProject?.id || !keyName.trim()) return;
+    if (!activeProject?.id) return;
+
+    const trimmedName = keyName.trim();
+    if (!trimmedName) {
+      setModalError('Key name is required.');
+      return;
+    }
+
+    const parsedLimit = Number(rateLimitInput);
+    if (!Number.isInteger(parsedLimit) || parsedLimit < 10 || parsedLimit > 100000) {
+      setModalError('Rate limit must be an integer between 10 and 100,000 requests/min.');
+      return;
+    }
 
     try {
       setIsCreating(true);
-      setError(null);
+      setModalError(null);
       const created = await api.createProjectApiKey(
         activeProject.id,
-        keyName.trim(),
-        rateLimit || 1000,
+        trimmedName,
+        parsedLimit,
       );
       setNewlyCreatedKey(created);
       setKeyName('');
+      toast({ variant: 'success', title: `API key "${created.name}" created` });
       await fetchKeys();
     } catch (err: any) {
-      setError(err?.message || 'Failed to generate API key.');
+      setModalError(err?.message || 'Failed to generate API key.');
     } finally {
       setIsCreating(false);
     }
   };
 
-  const handleRevokeKey = async (keyId: string, name: string) => {
-    if (!activeProject?.id) return;
-    if (!window.confirm(`Are you sure you want to revoke API key "${name}"? This action cannot be undone.`)) {
-      return;
-    }
+  const handleConfirmRevoke = async () => {
+    if (!activeProject?.id || !keyToRevoke) return;
+    const target = keyToRevoke;
 
     try {
-      await api.revokeProjectApiKey(activeProject.id, keyId);
+      setRevokingId(target.id);
+      setError(null);
+      await api.revokeProjectApiKey(activeProject.id, target.id);
+      setKeyToRevoke(null);
+      toast({ variant: 'success', title: `Revoked key "${target.name}"` });
       await fetchKeys();
     } catch (err: any) {
       setError(err?.message || 'Failed to revoke API key.');
+      setKeyToRevoke(null);
+    } finally {
+      setRevokingId(null);
     }
   };
 
@@ -108,8 +155,7 @@ function ApiKeysContent() {
     }
   };
 
-  const exampleKey =
-    newlyCreatedKey?.key || 'tp_live_YOUR_API_KEY';
+  const exampleKey = newlyCreatedKey?.key || 'tp_live_YOUR_API_KEY';
 
   const snippets = {
     bash: `# Export OpenTelemetry Standard Environment Variables
@@ -165,7 +211,7 @@ service:
       {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-border/60">
         <div>
-          <div className="flex items-center gap-2 mb-1">
+          <div className="flex items-center gap-2 mb-1 flex-wrap">
             <h1 className="text-xl font-bold tracking-tight text-foreground font-sans">
               Ingestion API Keys
             </h1>
@@ -174,12 +220,14 @@ service:
             </span>
           </div>
           <p className="text-xs text-muted-foreground">
-            API keys authenticate OpenTelemetry collectors, SDKs, and agents sending traces to TracePulse.
+            API keys authenticate OpenTelemetry collectors, SDKs, and agents sending traces to
+            TracePulse.
           </p>
         </div>
 
         <div className="flex items-center gap-2">
           <Button
+            type="button"
             variant="outline"
             size="sm"
             onClick={fetchKeys}
@@ -189,11 +237,10 @@ service:
             Refresh
           </Button>
           <Button
+            type="button"
             size="sm"
-            onClick={() => {
-              setNewlyCreatedKey(null);
-              setIsModalOpen(true);
-            }}
+            disabled={!activeProject?.id}
+            onClick={openGenerateModal}
             leftIcon={<Plus className="h-3.5 w-3.5" />}
           >
             Generate New Key
@@ -202,7 +249,10 @@ service:
       </div>
 
       {error && (
-        <div className="flex items-center gap-2 p-3 text-xs rounded-xl border border-rose-500/30 bg-rose-500/10 text-rose-500">
+        <div
+          role="alert"
+          className="flex items-center gap-2 p-3 text-xs rounded-xl border border-destructive/30 bg-destructive/10 text-destructive"
+        >
           <AlertCircle className="h-4 w-4 shrink-0" />
           <span>{error}</span>
         </div>
@@ -212,22 +262,22 @@ service:
       <Card className="p-5 border-border/80 bg-card/60 backdrop-blur-md specular-card space-y-3">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-2">
-            <Code2 className="h-4 w-4 text-primary" />
+            <Code2 className="h-4 w-4 text-primary shrink-0" />
             <span className="text-xs font-semibold text-foreground">
               How to send traces with your API Key
             </span>
           </div>
 
-          {/* Snippet Tabs */}
-          <div className="flex items-center rounded-lg bg-secondary/80 p-0.5 border border-border/60 text-xs font-mono">
+          <div className="flex flex-wrap items-center rounded-lg bg-secondary/80 p-0.5 border border-border/60 text-xs font-mono gap-0.5">
             {(['bash', 'nodejs', 'python', 'collector'] as const).map((tab) => (
               <button
+                type="button"
                 key={tab}
                 onClick={() => setSnippetTab(tab)}
                 className={cn(
-                  'px-2.5 py-1 text-[11px] font-medium rounded transition-colors',
+                  'px-2.5 py-1 text-[11px] font-medium rounded transition-colors whitespace-nowrap',
                   snippetTab === tab
-                    ? 'bg-card text-foreground border border-border shadow-xs'
+                    ? 'bg-card text-foreground border border-border shadow-sm'
                     : 'text-muted-foreground hover:text-foreground',
                 )}
               >
@@ -243,26 +293,38 @@ service:
           </div>
         </div>
 
-        <div className="relative group">
-          <pre className="p-4 rounded-xl bg-muted/40 border border-border/60 font-mono text-[11px] text-foreground/90 overflow-x-auto leading-relaxed">
+        <div className="rounded-xl bg-muted/40 border border-border/60 overflow-hidden">
+          <div className="flex items-center justify-between px-3.5 py-2 border-b border-border/60 bg-secondary/40 text-[11px] font-mono text-muted-foreground">
+            <span>
+              {snippetTab === 'bash'
+                ? 'shell-env.sh'
+                : snippetTab === 'nodejs'
+                  ? 'tracing.ts'
+                  : snippetTab === 'python'
+                    ? 'tracing.py'
+                    : 'otel-collector-config.yaml'}
+            </span>
+            <button
+              type="button"
+              onClick={() => handleCopy(snippets[snippetTab], true)}
+              className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-border bg-card text-[11px] font-medium text-muted-foreground hover:text-foreground shadow-sm transition-colors"
+            >
+              {copiedSnippet ? (
+                <>
+                  <Check className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
+                  <span className="text-emerald-600 dark:text-emerald-400">Copied!</span>
+                </>
+              ) : (
+                <>
+                  <Copy className="h-3 w-3" />
+                  <span>Copy</span>
+                </>
+              )}
+            </button>
+          </div>
+          <pre className="p-4 font-mono text-[11px] text-foreground/90 overflow-x-auto leading-relaxed">
             {snippets[snippetTab]}
           </pre>
-          <button
-            onClick={() => handleCopy(snippets[snippetTab], true)}
-            className="absolute top-3 right-3 flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-border bg-card/80 text-[11px] font-medium text-muted-foreground hover:text-foreground hover:bg-card shadow-xs transition-colors"
-          >
-            {copiedSnippet ? (
-              <>
-                <Check className="h-3 w-3 text-emerald-500" />
-                <span className="text-emerald-500">Copied!</span>
-              </>
-            ) : (
-              <>
-                <Copy className="h-3 w-3" />
-                <span>Copy</span>
-              </>
-            )}
-          </button>
         </div>
       </Card>
 
@@ -278,9 +340,15 @@ service:
         </div>
 
         {isLoading ? (
-          <div className="p-8 text-center text-xs text-muted-foreground">
-            <RefreshCw className="h-5 w-5 animate-spin mx-auto mb-2 text-primary" />
-            Loading API keys...
+          <div className="p-4 space-y-3">
+            {[1, 2, 3].map((i) => (
+              <div key={i} className="flex items-center justify-between gap-4 px-2 py-2">
+                <Skeleton className="h-4 w-40" />
+                <Skeleton className="h-4 w-28" />
+                <Skeleton className="h-4 w-20" />
+                <Skeleton className="h-6 w-16 rounded-md" />
+              </div>
+            ))}
           </div>
         ) : keys.length === 0 ? (
           <div className="p-12 text-center space-y-3">
@@ -292,74 +360,119 @@ service:
               Generate an ingestion token to connect your OpenTelemetry agents and collectors.
             </p>
             <Button
+              type="button"
               size="sm"
-              onClick={() => {
-                setNewlyCreatedKey(null);
-                setIsModalOpen(true);
-              }}
+              onClick={openGenerateModal}
               leftIcon={<Plus className="h-3.5 w-3.5" />}
             >
               Generate First Key
             </Button>
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-muted/30 border-b border-border/60 text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
-                <tr>
-                  <th className="py-3 px-4">Name</th>
-                  <th className="py-3 px-4">Key Prefix</th>
-                  <th className="py-3 px-4">Rate Limit</th>
-                  <th className="py-3 px-4">Last Ingestion</th>
-                  <th className="py-3 px-4">Created</th>
-                  <th className="py-3 px-4 text-right">Actions</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border/60">
-                {keys.map((k) => (
-                  <tr key={k.id} className="hover:bg-accent/30 transition-colors">
-                    <td className="py-3 px-4 font-medium text-foreground">
-                      <div className="flex items-center gap-2">
-                        <span className="h-2 w-2 rounded-full bg-emerald-500 shrink-0" />
-                        <span>{k.name}</span>
-                      </div>
-                    </td>
-                    <td className="py-3 px-4 font-mono text-muted-foreground">
-                      <span className="bg-secondary/60 px-2 py-0.5 rounded border border-border/40">
-                        {k.prefix}
-                      </span>
-                    </td>
-                    <td className="py-3 px-4 text-muted-foreground font-mono">
-                      {k.rateLimit.toLocaleString()} rpm
-                    </td>
-                    <td className="py-3 px-4 text-muted-foreground">
-                      {k.lastUsedAt ? (
-                        <span className="flex items-center gap-1.5 text-foreground">
-                          <CheckCircle2 className="h-3 w-3 text-emerald-500" />
-                          {new Date(k.lastUsedAt).toLocaleString()}
-                        </span>
-                      ) : (
-                        <span className="text-muted-foreground italic">Never used</span>
-                      )}
-                    </td>
-                    <td className="py-3 px-4 text-muted-foreground font-mono">
-                      {new Date(k.createdAt).toLocaleDateString()}
-                    </td>
-                    <td className="py-3 px-4 text-right">
-                      <Button
-                        variant="destructive"
-                        size="xs"
-                        onClick={() => handleRevokeKey(k.id, k.name)}
-                        leftIcon={<Trash2 className="h-3 w-3" />}
-                      >
-                        Revoke
-                      </Button>
-                    </td>
+          <>
+            {/* Mobile Card List */}
+            <div className="md:hidden divide-y divide-border/60">
+              {keys.map((k) => (
+                <div key={k.id} className="p-4 space-y-2.5 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className="h-2 w-2 rounded-full bg-emerald-500 shrink-0" />
+                      <span className="font-semibold text-foreground truncate">{k.name}</span>
+                    </div>
+                    <Button
+                      type="button"
+                      variant="destructive"
+                      size="xs"
+                      isLoading={revokingId === k.id}
+                      disabled={Boolean(revokingId)}
+                      onClick={() => setKeyToRevoke(k)}
+                      leftIcon={<Trash2 className="h-3 w-3" />}
+                    >
+                      Revoke
+                    </Button>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground font-mono">
+                    <span className="bg-secondary/60 px-2 py-0.5 rounded border border-border/40 text-foreground">
+                      {k.prefix}
+                    </span>
+                    <span className="tabular-nums">{k.rateLimit.toLocaleString()} rpm</span>
+                  </div>
+
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-muted-foreground">
+                    <span>
+                      {k.lastUsedAt ? `Used ${formatDateTime(k.lastUsedAt)}` : 'Never used'}
+                    </span>
+                    <span className="font-mono">
+                      Created {new Date(k.createdAt).toLocaleDateString()}
+                    </span>
+                  </div>
+                </div>
+              ))}
+            </div>
+
+            {/* Desktop Table */}
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-muted/30 border-b border-border/60 text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
+                  <tr>
+                    <th className="py-3 px-4">Name</th>
+                    <th className="py-3 px-4">Key Prefix</th>
+                    <th className="py-3 px-4">Rate Limit</th>
+                    <th className="py-3 px-4">Last Ingestion</th>
+                    <th className="py-3 px-4">Created</th>
+                    <th className="py-3 px-4 text-right">Actions</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+                </thead>
+                <tbody className="divide-y divide-border/60">
+                  {keys.map((k) => (
+                    <tr key={k.id} className="hover:bg-accent/30 transition-colors">
+                      <td className="py-3 px-4 font-medium text-foreground">
+                        <div className="flex items-center gap-2">
+                          <span className="h-2 w-2 rounded-full bg-emerald-500 shrink-0" />
+                          <span>{k.name}</span>
+                        </div>
+                      </td>
+                      <td className="py-3 px-4 font-mono text-muted-foreground">
+                        <span className="bg-secondary/60 px-2 py-0.5 rounded border border-border/40">
+                          {k.prefix}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 text-muted-foreground font-mono tabular-nums">
+                        {k.rateLimit.toLocaleString()} rpm
+                      </td>
+                      <td className="py-3 px-4 text-muted-foreground">
+                        {k.lastUsedAt ? (
+                          <span className="flex items-center gap-1.5 text-foreground">
+                            <CheckCircle2 className="h-3 w-3 text-emerald-600 dark:text-emerald-400" />
+                            {formatDateTime(k.lastUsedAt)}
+                          </span>
+                        ) : (
+                          <span className="text-muted-foreground italic">Never used</span>
+                        )}
+                      </td>
+                      <td className="py-3 px-4 text-muted-foreground font-mono">
+                        {new Date(k.createdAt).toLocaleDateString()}
+                      </td>
+                      <td className="py-3 px-4 text-right">
+                        <Button
+                          type="button"
+                          variant="destructive"
+                          size="xs"
+                          isLoading={revokingId === k.id}
+                          disabled={Boolean(revokingId)}
+                          onClick={() => setKeyToRevoke(k)}
+                          leftIcon={<Trash2 className="h-3 w-3" />}
+                        >
+                          Revoke
+                        </Button>
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </Card>
 
@@ -367,8 +480,10 @@ service:
       <Modal
         isOpen={isModalOpen}
         onClose={() => {
+          if (isCreating) return;
           setIsModalOpen(false);
           setNewlyCreatedKey(null);
+          setModalError(null);
         }}
         title={newlyCreatedKey ? 'Secret API Key Generated' : 'Generate Ingestion API Key'}
         subtitle={
@@ -380,29 +495,36 @@ service:
       >
         {newlyCreatedKey ? (
           <div className="space-y-4">
-            <div className="p-3 rounded-xl border border-amber-500/30 bg-amber-500/10 text-xs text-amber-600 dark:text-amber-400 flex items-start gap-2.5">
+            <div className="p-3 rounded-xl border border-amber-500/30 bg-amber-500/10 text-xs text-amber-700 dark:text-amber-400 flex items-start gap-2.5">
               <ShieldAlert className="h-4 w-4 shrink-0 mt-0.5" />
               <span>
-                Please save this secret key securely. TracePulse stores only its one-way SHA-256 hash.
-                You will not be able to retrieve it again.
+                Please save this secret key securely. TracePulse stores only its one-way SHA-256
+                hash. You will not be able to retrieve it again.
               </span>
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-foreground mb-1.5">
+              <label
+                htmlFor="generated-secret-token"
+                className="block text-xs font-medium text-foreground mb-1.5"
+              >
                 Secret Token
               </label>
               <div className="flex items-center gap-2">
                 <input
+                  id="generated-secret-token"
                   type="text"
                   readOnly
                   value={newlyCreatedKey.key}
                   className="w-full h-10 px-3 rounded-lg border border-border bg-muted/50 font-mono text-xs text-foreground focus:outline-none select-all"
                 />
                 <Button
+                  type="button"
                   size="sm"
                   onClick={() => handleCopy(newlyCreatedKey.key || '')}
-                  leftIcon={copiedKey ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                  leftIcon={
+                    copiedKey ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />
+                  }
                 >
                   {copiedKey ? 'Copied' : 'Copy'}
                 </Button>
@@ -411,6 +533,7 @@ service:
 
             <div className="pt-3 border-t border-border/60 flex justify-end">
               <Button
+                type="button"
                 size="sm"
                 onClick={() => {
                   setIsModalOpen(false);
@@ -422,32 +545,56 @@ service:
             </div>
           </div>
         ) : (
-          <form onSubmit={handleGenerateKey} className="space-y-4">
+          <form onSubmit={handleGenerateKey} noValidate className="space-y-4">
+            {modalError && (
+              <div
+                role="alert"
+                className="p-3 text-xs rounded-lg border border-destructive/30 bg-destructive/10 text-destructive"
+              >
+                {modalError}
+              </div>
+            )}
+
             <div>
-              <label className="block text-xs font-medium text-foreground mb-1">
-                Key Name <span className="text-rose-500">*</span>
+              <label
+                htmlFor="api-key-name"
+                className="block text-xs font-medium text-foreground mb-1"
+              >
+                Key Name <span className="text-destructive">*</span>
               </label>
               <input
+                id="api-key-name"
                 type="text"
                 value={keyName}
-                onChange={(e) => setKeyName(e.target.value)}
+                onChange={(e) => {
+                  setKeyName(e.target.value);
+                  if (modalError) setModalError(null);
+                }}
                 placeholder="e.g. Production OTel Collector"
-                required
-                className="w-full h-9 px-3 rounded-lg border border-border bg-background text-xs focus:outline-none focus:ring-1 focus:ring-primary"
+                disabled={isCreating}
+                className="w-full h-9 px-3 rounded-lg border border-border bg-background text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-foreground mb-1">
+              <label
+                htmlFor="api-key-rate-limit"
+                className="block text-xs font-medium text-foreground mb-1"
+              >
                 Rate Limit <span className="text-muted-foreground">(requests per minute)</span>
               </label>
               <input
+                id="api-key-rate-limit"
                 type="number"
-                value={rateLimit}
-                onChange={(e) => setRateLimit(parseInt(e.target.value, 10) || 1000)}
+                value={rateLimitInput}
+                onChange={(e) => {
+                  setRateLimitInput(e.target.value);
+                  if (modalError) setModalError(null);
+                }}
                 min={10}
                 max={100000}
-                className="w-full h-9 px-3 rounded-lg border border-border bg-background text-xs font-mono focus:outline-none focus:ring-1 focus:ring-primary"
+                disabled={isCreating}
+                className="w-full h-9 px-3 rounded-lg border border-border bg-background text-xs font-mono text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
               />
             </div>
 
@@ -456,6 +603,7 @@ service:
                 type="button"
                 variant="outline"
                 size="sm"
+                disabled={isCreating}
                 onClick={() => setIsModalOpen(false)}
               >
                 Cancel
@@ -467,6 +615,22 @@ service:
           </form>
         )}
       </Modal>
+
+      <ConfirmDialog
+        open={Boolean(keyToRevoke)}
+        onOpenChange={(open) => {
+          if (!open) setKeyToRevoke(null);
+        }}
+        title="Revoke ingestion API key?"
+        description={
+          keyToRevoke
+            ? `Revoking "${keyToRevoke.name}" (${keyToRevoke.prefix}) will immediately reject any OpenTelemetry collectors or SDKs authenticating with this token.`
+            : ''
+        }
+        confirmLabel="Revoke Key"
+        isLoading={Boolean(keyToRevoke && revokingId === keyToRevoke.id)}
+        onConfirm={handleConfirmRevoke}
+      />
     </div>
   );
 }

@@ -93,18 +93,18 @@ export function MetricStatCard({
   return (
     <Card
       className={cn(
-        'group relative overflow-hidden rounded-xl p-5 backdrop-blur-xs transition-all duration-200 hover:shadow-md flex flex-col justify-between specular-card',
+        'group relative overflow-hidden rounded-xl p-5 backdrop-blur-[2px] transition-all duration-200 hover:shadow-md flex flex-col justify-between specular-card',
         statusStyles,
       )}
     >
       <div>
-        <div className="flex items-center justify-between mb-3">
-          <span className="text-xs font-medium text-muted-foreground font-sans tracking-normal">
+        <div className="flex items-start justify-between gap-2 mb-3 min-h-[28px]">
+          <span className="text-xs font-medium text-muted-foreground font-sans tracking-normal leading-snug">
             {title}
           </span>
           <div
             className={cn(
-              'flex h-7 w-7 items-center justify-center rounded-lg bg-secondary/80 text-foreground transition-transform group-hover:scale-105',
+              'flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-secondary/80 text-foreground transition-transform group-hover:scale-105',
               iconColor,
             )}
           >
@@ -144,9 +144,9 @@ export function MetricStatCard({
         </div>
       </div>
 
-      <div className="mt-4 pt-3 border-t border-border/50 flex items-center justify-between gap-2 text-xs">
+      <div className="mt-4 pt-3 border-t border-border/50 flex flex-wrap items-center justify-between gap-2 text-xs">
         {subtitle && (
-          <p className="text-muted-foreground truncate leading-relaxed text-[11px] font-sans">
+          <p className="text-muted-foreground leading-relaxed text-[11px] font-sans">
             {subtitle}
           </p>
         )}

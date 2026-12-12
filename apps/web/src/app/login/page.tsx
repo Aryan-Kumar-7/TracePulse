@@ -52,7 +52,7 @@ function LoginForm() {
   return (
     <AuthCardLayout
       title="Sign in to your account"
-      subtitle="OpenTelemetry-compliant APM & Autonomous Incident RCA Platform"
+      subtitle="OpenTelemetry APM & Autonomous Incident RCA"
       error={error}
       footer={
         <>
@@ -66,9 +66,11 @@ function LoginForm() {
         </>
       }
       bottomMeta={
-        <div className="mt-8 flex items-center gap-1.5 text-[11px] text-muted-foreground font-mono">
-          <ShieldCheck className="h-3.5 w-3.5 text-emerald-500" />
-          <span>Secure Authentication • HttpOnly JWT Sessions</span>
+        <div className="mt-8 flex items-center gap-2 text-[11px] text-muted-foreground font-sans">
+          <ShieldCheck className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+          <span>HttpOnly JWT Sessions</span>
+          <span aria-hidden="true">•</span>
+          <span>Encrypted Workspace Isolation</span>
         </div>
       }
     >
@@ -89,7 +91,7 @@ function LoginForm() {
       </div>
 
       {/* Email & Password Form */}
-      <form onSubmit={handleEmailSubmit} className="space-y-4">
+      <form onSubmit={handleEmailSubmit} noValidate className="space-y-4">
         <div>
           <label
             htmlFor="login-email"
@@ -104,9 +106,12 @@ function LoginForm() {
               type="email"
               autoComplete="email"
               value={email}
-              onChange={(e) => setEmail(e.target.value)}
+              onChange={(e) => {
+                setEmail(e.target.value);
+                if (error) setError(null);
+              }}
               placeholder="you@company.com"
-              required
+              disabled={isLoading}
               className="w-full h-9 pl-9 pr-3 rounded-lg border border-border/80 bg-background/50 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary focus:border-primary transition-colors"
             />
           </div>
@@ -128,9 +133,12 @@ function LoginForm() {
               type={showPassword ? 'text' : 'password'}
               autoComplete="current-password"
               value={password}
-              onChange={(e) => setPassword(e.target.value)}
+              onChange={(e) => {
+                setPassword(e.target.value);
+                if (error) setError(null);
+              }}
               placeholder="••••••••"
-              required
+              disabled={isLoading}
               className="w-full h-9 pl-9 pr-9 rounded-lg border border-border/80 bg-background/50 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary focus:border-primary transition-colors"
             />
             <button
@@ -151,11 +159,12 @@ function LoginForm() {
 
         <Button
           type="submit"
+          size="md"
           isLoading={isLoading}
-          className="w-full h-9 text-xs font-semibold mt-2"
+          className="w-full h-9 text-xs font-semibold mt-2 gap-2"
         >
           <span>Sign In with Email</span>
-          <ArrowRight className="h-3.5 w-3.5 ml-1" />
+          <ArrowRight className="h-3.5 w-3.5" />
         </Button>
       </form>
     </AuthCardLayout>

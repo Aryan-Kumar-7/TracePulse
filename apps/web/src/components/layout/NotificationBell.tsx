@@ -46,14 +46,24 @@ export function NotificationBell() {
   }, [fetchNotifications]);
 
   useEffect(() => {
+    if (!isOpen) return;
     const handleClickOutside = (e: MouseEvent) => {
       if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
         setIsOpen(false);
       }
     };
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsOpen(false);
+      }
+    };
     document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, []);
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isOpen]);
 
   const handleOpenNotification = async (item: InAppNotificationItem) => {
     if (!item.isRead) {
@@ -112,12 +122,12 @@ export function NotificationBell() {
       </button>
 
       {isOpen && (
-        <div className="absolute right-0 mt-2 w-80 sm:w-96 rounded-xl border border-border bg-popover/95 shadow-2xl backdrop-blur-md z-50 text-xs specular-card overflow-hidden">
+        <div className="fixed left-3 right-3 top-16 sm:absolute sm:left-auto sm:right-0 sm:top-full sm:mt-2 sm:w-96 rounded-xl border border-border bg-popover/95 shadow-2xl backdrop-blur-md z-50 text-xs specular-card overflow-hidden">
           <div className="flex items-center justify-between px-3.5 py-2.5 border-b border-border/70">
             <div className="flex items-center gap-2">
               <span className="font-semibold text-foreground">Notifications</span>
               {unreadCount > 0 && (
-                <span className="rounded-full bg-rose-500/15 text-rose-400 border border-rose-500/30 px-1.5 py-0.5 text-[10px] font-mono font-semibold">
+                <span className="rounded-full bg-rose-500/15 text-rose-700 dark:text-rose-400 border border-rose-500/30 px-1.5 py-0.5 text-[10px] font-mono font-semibold">
                   {unreadCount} unread
                 </span>
               )}
@@ -159,7 +169,7 @@ export function NotificationBell() {
                       className={cn(
                         'mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-lg border',
                         isResolved
-                          ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-400'
+                          ? 'bg-emerald-500/15 border-emerald-500/30 text-emerald-700 dark:text-emerald-400'
                           : 'bg-destructive/15 border-destructive/30 text-destructive',
                       )}
                     >

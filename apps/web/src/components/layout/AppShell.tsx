@@ -1,21 +1,17 @@
 'use client';
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { usePathname, useRouter } from 'next/navigation';
+import { usePathname } from 'next/navigation';
 import {
   Activity,
-  AlertTriangle,
-  Building2,
   Check,
-  CheckCircle2,
   ChevronDown,
   Database,
-  ExternalLink,
-  FolderPlus,
   Github,
   Key,
   Layers,
+  Loader2,
   LogOut,
   Menu,
   Moon,
@@ -37,24 +33,56 @@ import {
 import { useAuth } from '@/lib/auth-context';
 import { useTheme } from '@/lib/theme';
 import { api } from '@/lib/api';
-import type { HealthResponse, ProjectItem } from '@/lib/types';
+import { acquireScrollLock } from '@/lib/scroll-lock';
+import type { HealthResponse } from '@/lib/types';
 import { cn } from '@/lib/utils';
 import { Button } from '@/components/ui/Button';
 import { Modal } from '@/components/ui/Modal';
+import { Select } from '@/components/ui/Select';
+import { useToast } from '@/components/ui/Toast';
 import { CommandPalette } from './CommandPalette';
 import { NotificationBell } from './NotificationBell';
 
+const ROUTE_TITLES: Record<string, string> = {
+  '/': 'System Overview',
+  '/service-map': 'Service Map',
+  '/incidents': 'Incident Center',
+  '/deployments': 'Cloud Deployments',
+  '/traces': 'Trace Explorer',
+  '/settings/project': 'Project Settings',
+  '/settings/api-keys': 'Ingestion API Keys',
+  '/settings/integrations': 'Integrations',
+  '/settings/users': 'Team & Users',
+  '/settings/profile': 'My Profile',
+};
+
+function slugifyProjectName(name: string): string {
+  return name
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+}
+
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const router = useRouter();
-  const { user, projects, activeProject, setActiveProject, logout, createProject, isLoading } =
-    useAuth();
+  const {
+    user,
+    projects,
+    activeProject,
+    setActiveProject,
+    logout,
+    createProject,
+    isLoading,
+  } = useAuth();
   const { theme, toggleTheme, mounted } = useTheme();
+  const { toast } = useToast();
 
   const [projectMenuOpen, setProjectMenuOpen] = useState(false);
   const [createModalOpen, setCreateModalOpen] = useState(false);
   const [newProjectName, setNewProjectName] = useState('');
   const [newProjectSlug, setNewProjectSlug] = useState('');
+  const [slugManuallyEdited, setSlugManuallyEdited] = useState(false);
   const [isCreatingProject, setIsCreatingProject] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
 
@@ -62,30 +90,33 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [commandOpen, setCommandOpen] = useState(false);
 
   const [health, setHealth] = useState<HealthResponse | null>(null);
+  const [healthLoading, setHealthLoading] = useState(true);
   const [showHealthMenu, setShowHealthMenu] = useState(false);
 
   const projectMenuRef = useRef<HTMLDivElement>(null);
   const healthMenuRef = useRef<HTMLDivElement>(null);
 
-  // If on login, register, or auth consent, bypass the shell completely
   const isAuthPage =
     pathname.startsWith('/login') ||
     pathname.startsWith('/register') ||
     pathname.startsWith('/auth');
 
+  // Single global Cmd+K / Ctrl+K shortcut listener
   useEffect(() => {
+    if (isAuthPage) return;
     const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key === 'k') {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
         e.preventDefault();
         setCommandOpen((prev) => !prev);
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, []);
+  }, [isAuthPage]);
 
-  // Fetch healthcheck status
-  const fetchHealth = async () => {
+  // Fetch healthcheck status only when authenticated on app routes
+  const fetchHealth = useCallback(async () => {
+    if (!user) return;
     try {
       const res = await api.getHealth();
       setHealth(res);
@@ -96,18 +127,20 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         uptime: 0,
         services: { redis: 'down', clickhouse: 'down', postgres: 'down' },
       });
+    } finally {
+      setHealthLoading(false);
     }
-  };
+  }, [user]);
 
   useEffect(() => {
-    if (!isAuthPage) {
+    if (!isAuthPage && user) {
       fetchHealth();
       const interval = setInterval(fetchHealth, 20000);
       return () => clearInterval(interval);
     }
-  }, [isAuthPage]);
+  }, [isAuthPage, user, fetchHealth]);
 
-  // Click outside listeners
+  // Click outside & Escape listeners for dropdowns
   useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
       if (projectMenuRef.current && !projectMenuRef.current.contains(e.target as Node)) {
@@ -117,9 +150,26 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         setShowHealthMenu(false);
       }
     };
+    const handleEscape = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setProjectMenuOpen(false);
+        setShowHealthMenu(false);
+        setMobileMenuOpen(false);
+      }
+    };
     document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
+    window.addEventListener('keydown', handleEscape);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      window.removeEventListener('keydown', handleEscape);
+    };
   }, []);
+
+  // Scroll lock when mobile navigation sheet is open
+  useEffect(() => {
+    if (!mobileMenuOpen) return;
+    return acquireScrollLock();
+  }, [mobileMenuOpen]);
 
   // Close mobile sidebar on route change
   useEffect(() => {
@@ -130,21 +180,57 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     return <>{children}</>;
   }
 
+  // Prevent unauthenticated flash or premature protected-route API fetches while redirecting
+  if (isLoading || !user) {
+    return (
+      <div className="min-h-screen bg-background text-foreground flex items-center justify-center p-6">
+        <div className="flex flex-col items-center gap-3 text-center">
+          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-tr from-blue-600 via-indigo-600 to-cyan-500 shadow-md shadow-blue-500/20 border border-primary/20">
+            <Activity className="h-5 w-5 text-white" />
+          </div>
+          <div className="flex items-center gap-2 text-xs text-muted-foreground">
+            <Loader2 className="h-3.5 w-3.5 animate-spin text-primary" />
+            <span>{isLoading ? 'Loading workspace...' : 'Redirecting to sign in...'}</span>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const openCreateModal = () => {
+    setNewProjectName('');
+    setNewProjectSlug('');
+    setSlugManuallyEdited(false);
+    setCreateError(null);
+    setProjectMenuOpen(false);
+    setMobileMenuOpen(false);
+    setCreateModalOpen(true);
+  };
+
   const handleCreateProjectSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!newProjectName.trim()) {
+    const trimmedName = newProjectName.trim();
+    const trimmedSlug = newProjectSlug.trim();
+
+    if (!trimmedName) {
       setCreateError('Project name is required.');
+      return;
+    }
+    if (trimmedSlug && !/^[a-z0-9-]+$/.test(trimmedSlug)) {
+      setCreateError('Project slug may only contain lowercase letters, numbers, and hyphens.');
       return;
     }
 
     try {
       setIsCreatingProject(true);
       setCreateError(null);
-      await createProject(newProjectName.trim(), newProjectSlug.trim() || undefined);
-      setNewProjectName('');
-      setNewProjectSlug('');
+      const created = await createProject(trimmedName, trimmedSlug || undefined);
       setCreateModalOpen(false);
-      setProjectMenuOpen(false);
+      toast({
+        variant: 'success',
+        title: `Project "${created.name}" created`,
+        description: 'Switched active workspace and provisioned default ingestion key.',
+      });
     } catch (err: any) {
       setCreateError(err?.message || 'Failed to create project.');
     } finally {
@@ -156,7 +242,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     { label: 'System Overview', href: '/', icon: Activity },
     { label: 'Service Map', href: '/service-map', icon: Network },
     { label: 'Incident Center', href: '/incidents', icon: ShieldAlert },
-    { label: 'Deployments', href: '/deployments', icon: Rocket },
+    { label: 'Cloud Deployments', href: '/deployments', icon: Rocket },
     { label: 'Trace Explorer', href: '/traces', icon: Layers },
   ];
 
@@ -168,6 +254,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     { label: 'My Profile', href: '/settings/profile', icon: UserIcon },
   ];
 
+  const isRouteActive = (href: string) =>
+    href === '/' ? pathname === '/' : pathname === href || pathname.startsWith(`${href}/`);
+
+  const pageTitle =
+    ROUTE_TITLES[pathname] ||
+    pathname
+      .replace(/^\//, '')
+      .split('/')
+      .map((seg) => seg.replace(/-/g, ' '))
+      .join(' / ');
+
   const isHealthy = health?.status === 'healthy';
   const allServicesUp =
     health?.services.redis === 'up' &&
@@ -175,13 +272,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     health?.services.postgres === 'up';
 
   const userInitials =
-    user?.name
+    user.name
       ?.split(' ')
       .map((n) => n[0])
       .join('')
       .toUpperCase()
       .slice(0, 2) ||
-    user?.email?.slice(0, 2).toUpperCase() ||
+    user.email?.slice(0, 2).toUpperCase() ||
     'TP';
 
   return (
@@ -193,14 +290,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         {/* Brand & Project Switcher Dropdown */}
         <div className="p-3 border-b border-border/60">
           <Link href="/" className="flex items-center gap-2.5 px-2 py-1.5 mb-2 group">
-            <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-gradient-to-tr from-blue-600 via-indigo-600 to-cyan-500 shadow-sm shadow-blue-500/25 border border-white/20 group-hover:scale-105 transition-transform">
+            <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-gradient-to-tr from-blue-600 via-indigo-600 to-cyan-500 shadow-sm shadow-blue-500/25 border border-primary/20 group-hover:scale-105 transition-transform">
               <Activity className="h-4 w-4 text-white" />
             </div>
             <div className="flex items-center gap-1.5">
               <span className="text-sm font-bold tracking-tight text-foreground font-sans">
                 TracePulse
               </span>
-              <span className="rounded bg-primary/10 px-1 py-0.2 text-[9px] font-semibold text-primary border border-primary/20 font-mono">
+              <span className="rounded bg-primary/10 px-1.5 py-0.5 text-[9px] font-semibold text-primary border border-primary/20 font-mono leading-none">
                 OTel
               </span>
             </div>
@@ -209,8 +306,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           {/* Project Switcher Dropdown Trigger */}
           <div className="relative" ref={projectMenuRef}>
             <button
-              onClick={() => setProjectMenuOpen(!projectMenuOpen)}
-              className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border border-border/80 bg-secondary/60 hover:bg-secondary hover:border-slate-300 dark:hover:border-white/20 transition-all text-left"
+              type="button"
+              onClick={() => setProjectMenuOpen((prev) => !prev)}
+              aria-expanded={projectMenuOpen}
+              aria-haspopup="listbox"
+              className="w-full flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg border border-border/80 bg-secondary/60 hover:bg-secondary hover:border-foreground/20 transition-all text-left"
             >
               <div className="flex items-center gap-2 min-w-0">
                 <div className="flex h-5 w-5 items-center justify-center rounded bg-primary/15 text-primary text-[10px] font-bold shrink-0">
@@ -225,12 +325,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   </div>
                 </div>
               </div>
-              <ChevronDown className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+              <ChevronDown
+                className={cn(
+                  'h-3.5 w-3.5 text-muted-foreground shrink-0 transition-transform',
+                  projectMenuOpen && 'rotate-180',
+                )}
+              />
             </button>
 
             {/* Project Switcher Dropdown Menu */}
             {projectMenuOpen && (
-              <div className="absolute top-full left-0 mt-1.5 w-60 rounded-xl border border-border bg-popover p-1.5 shadow-2xl z-50 text-xs animate-in fade-in-50 zoom-in-95 specular-card">
+              <div className="absolute top-full left-0 mt-1.5 w-60 rounded-xl border border-border bg-popover p-1.5 shadow-2xl z-50 text-xs animate-in fade-in-0 zoom-in-95 specular-card">
                 <div className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground border-b border-border/60 mb-1">
                   Projects ({projects.length})
                 </div>
@@ -239,6 +344,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     const isSelected = activeProject?.id === proj.id;
                     return (
                       <button
+                        type="button"
                         key={proj.id}
                         onClick={() => {
                           setActiveProject(proj);
@@ -265,10 +371,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
                 <div className="mt-1 pt-1 border-t border-border/60">
                   <button
-                    onClick={() => {
-                      setProjectMenuOpen(false);
-                      setCreateModalOpen(true);
-                    }}
+                    type="button"
+                    onClick={openCreateModal}
                     className="w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-primary hover:bg-primary/10 transition-colors text-xs font-medium"
                   >
                     <Plus className="h-3.5 w-3.5" />
@@ -289,10 +393,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <nav className="space-y-0.5">
               {navItems.map((item) => {
                 const Icon = item.icon;
-                const isSelected =
-                  item.href === '/'
-                    ? pathname === '/'
-                    : pathname === item.href || pathname.startsWith(item.href);
+                const isSelected = isRouteActive(item.href);
 
                 return (
                   <Link
@@ -301,8 +402,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     className={cn(
                       'flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors',
                       isSelected
-                        ? 'bg-primary/15 text-primary border border-primary/20 shadow-xs'
-                        : 'text-muted-foreground hover:text-foreground hover:bg-accent/50',
+                        ? 'bg-primary/15 text-primary border border-primary/20 shadow-sm'
+                        : 'text-muted-foreground hover:text-foreground hover:bg-accent/50 border border-transparent',
                     )}
                   >
                     <Icon className="h-4 w-4 shrink-0" />
@@ -320,7 +421,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <nav className="space-y-0.5">
               {settingsItems.map((item) => {
                 const Icon = item.icon;
-                const isSelected = pathname === item.href || pathname.startsWith(item.href);
+                const isSelected = isRouteActive(item.href);
 
                 return (
                   <Link
@@ -329,8 +430,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     className={cn(
                       'flex items-center gap-2.5 px-2.5 py-1.5 rounded-lg text-xs font-medium transition-colors',
                       isSelected
-                        ? 'bg-primary/15 text-primary border border-primary/20 shadow-xs'
-                        : 'text-muted-foreground hover:text-foreground hover:bg-accent/50',
+                        ? 'bg-primary/15 text-primary border border-primary/20 shadow-sm'
+                        : 'text-muted-foreground hover:text-foreground hover:bg-accent/50 border border-transparent',
                     )}
                   >
                     <Icon className="h-4 w-4 shrink-0" />
@@ -350,7 +451,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               className="flex items-center gap-2 min-w-0 hover:opacity-80 transition-opacity cursor-pointer group"
               title="View your user profile and settings"
             >
-              {user?.avatarUrl ? (
+              {user.avatarUrl ? (
                 <img
                   src={user.avatarUrl}
                   alt={user.name || 'User avatar'}
@@ -363,10 +464,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               )}
               <div className="truncate">
                 <div className="text-xs font-semibold text-foreground truncate leading-tight group-hover:text-primary transition-colors">
-                  {user?.name || user?.email?.split('@')[0] || 'User'}
+                  {user.name || user.email?.split('@')[0] || 'User'}
                 </div>
                 <div className="text-[10px] text-muted-foreground truncate leading-tight">
-                  {user?.email || ''}
+                  {user.email || ''}
                 </div>
               </div>
             </Link>
@@ -377,11 +478,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 className="rounded bg-secondary px-1.5 py-0.5 text-[9px] font-mono font-semibold text-muted-foreground border border-border/60 hover:text-foreground hover:bg-accent transition-colors"
                 title="Manage team roles"
               >
-                {user?.role || 'ADMIN'}
+                {user.role || 'ADMIN'}
               </Link>
               <button
+                type="button"
                 onClick={logout}
-                className="h-7 w-7 flex items-center justify-center rounded-lg text-muted-foreground hover:text-rose-500 hover:bg-rose-500/10 transition-colors"
+                className="h-7 w-7 flex items-center justify-center rounded-lg text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors"
                 title="Log out"
                 aria-label="Log out"
               >
@@ -397,34 +499,45 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       {/* ========================================================= */}
       <div className="flex-1 flex flex-col min-w-0">
         {/* Top Header Bar */}
-        <header className="sticky top-0 z-20 flex h-14 items-center justify-between border-b border-border/80 bg-background/80 px-4 sm:px-6 backdrop-blur-md">
+        <header className="sticky top-0 z-20 flex h-14 items-center justify-between border-b border-border/80 bg-background/85 px-4 sm:px-6 backdrop-blur-md">
           {/* Mobile hamburger & Breadcrumb */}
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-3 min-w-0">
             <button
-              onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
-              className="md:hidden flex items-center justify-center h-8 w-8 rounded-lg border border-border bg-secondary/60 text-muted-foreground hover:text-foreground"
+              type="button"
+              onClick={() => setMobileMenuOpen((prev) => !prev)}
+              className="md:hidden flex items-center justify-center h-8 w-8 rounded-lg border border-border bg-secondary/60 text-muted-foreground hover:text-foreground shrink-0"
               aria-label="Toggle navigation menu"
+              aria-expanded={mobileMenuOpen}
             >
               {mobileMenuOpen ? <X className="h-4 w-4" /> : <Menu className="h-4 w-4" />}
             </button>
 
-            <div className="flex items-center gap-2 text-xs">
-              <span className="text-muted-foreground font-mono hidden sm:inline">
+            <div className="flex items-center gap-2 text-xs min-w-0">
+              <span className="text-muted-foreground font-mono hidden sm:inline truncate max-w-[180px]">
                 {activeProject?.name || 'TracePulse'}
               </span>
               <span className="text-border hidden sm:inline">/</span>
-              <span className="font-semibold text-foreground capitalize">
-                {pathname === '/'
-                  ? 'System Overview'
-                  : pathname.replace(/^\//, '').replace(/\//g, ' / ')}
-              </span>
+              <span className="font-semibold text-foreground truncate">{pageTitle}</span>
             </div>
           </div>
 
-          {/* Right Controls: Command Palette, Theme, Health */}
-          <div className="flex items-center gap-2 sm:gap-3">
-            {/* Command Palette Trigger */}
+          {/* Right Controls: Command Palette, Notifications, Theme, Health */}
+          <div className="flex items-center gap-2 sm:gap-2.5 shrink-0">
+            {/* Mobile Command Palette Icon Button */}
+            <Button
+              variant="outline"
+              size="icon-sm"
+              onClick={() => setCommandOpen(true)}
+              className="sm:hidden h-7 w-7 text-muted-foreground hover:text-foreground"
+              aria-label="Open command search"
+              title="Search commands and traces"
+            >
+              <Search className="h-3.5 w-3.5" />
+            </Button>
+
+            {/* Desktop Command Palette Trigger */}
             <button
+              type="button"
               onClick={() => setCommandOpen(true)}
               className="hidden sm:flex items-center gap-2 h-7 px-2.5 rounded-lg border border-border bg-secondary/60 text-xs text-muted-foreground hover:text-foreground hover:bg-secondary transition-colors"
               title="Search telemetry commands and traces (⌘K)"
@@ -455,60 +568,80 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               {mounted && theme === 'dark' ? (
                 <Sun className="h-3.5 w-3.5 text-amber-400" />
               ) : (
-                <Moon className="h-3.5 w-3.5 text-slate-700" />
+                <Moon className="h-3.5 w-3.5 text-foreground/80" />
               )}
             </Button>
 
             {/* Infrastructure Health Popover */}
             <div className="relative" ref={healthMenuRef}>
               <button
-                onClick={() => setShowHealthMenu(!showHealthMenu)}
+                type="button"
+                onClick={() => setShowHealthMenu((prev) => !prev)}
+                aria-expanded={showHealthMenu}
                 className={cn(
-                  'flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition-all shadow-xs',
-                  isHealthy && allServicesUp
-                    ? 'border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400'
-                    : 'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-400',
+                  'flex items-center gap-1.5 rounded-lg border px-2.5 py-1 text-xs font-medium transition-all shadow-sm',
+                  healthLoading
+                    ? 'border-border bg-secondary/60 text-muted-foreground'
+                    : isHealthy && allServicesUp
+                      ? 'border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400'
+                      : 'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-400',
                 )}
                 title="Infrastructure Health Status"
               >
                 <span className="relative flex h-1.5 w-1.5">
-                  <span
-                    className={cn(
-                      'animate-ping absolute inline-flex h-full w-full rounded-full opacity-75',
-                      isHealthy && allServicesUp ? 'bg-emerald-400' : 'bg-amber-400',
-                    )}
-                  />
+                  {!healthLoading && (
+                    <span
+                      className={cn(
+                        'animate-ping absolute inline-flex h-full w-full rounded-full opacity-75',
+                        isHealthy && allServicesUp ? 'bg-emerald-400' : 'bg-amber-400',
+                      )}
+                    />
+                  )}
                   <span
                     className={cn(
                       'relative inline-flex rounded-full h-1.5 w-1.5',
-                      isHealthy && allServicesUp ? 'bg-emerald-500' : 'bg-amber-500',
+                      healthLoading
+                        ? 'bg-muted-foreground'
+                        : isHealthy && allServicesUp
+                          ? 'bg-emerald-500'
+                          : 'bg-amber-500',
                     )}
                   />
                 </span>
                 <span className="hidden sm:inline">
-                  {isHealthy && allServicesUp ? 'Operational' : 'Degraded'}
+                  {healthLoading
+                    ? 'Health'
+                    : isHealthy && allServicesUp
+                      ? 'Operational'
+                      : 'Degraded'}
                 </span>
               </button>
 
               {showHealthMenu && (
-                <div className="absolute right-0 mt-2 w-72 rounded-xl border border-border bg-popover/95 p-3.5 shadow-xl backdrop-blur-md z-50 text-xs specular-card">
+                <div className="fixed left-3 right-3 top-16 sm:absolute sm:left-auto sm:right-0 sm:top-full sm:mt-2 sm:w-72 rounded-xl border border-border bg-popover/95 p-3.5 shadow-xl backdrop-blur-md z-50 text-xs specular-card">
                   <div className="flex items-center justify-between pb-2 border-b border-border/60">
                     <span className="font-semibold text-foreground">Infrastructure</span>
-                    <span className="text-[10px] font-mono text-muted-foreground bg-secondary px-1.5 py-0.5 rounded">
-                      :4000
-                    </span>
+                    <button
+                      type="button"
+                      onClick={fetchHealth}
+                      className="inline-flex items-center gap-1 text-[10px] font-medium text-primary hover:underline"
+                    >
+                      <RefreshCw className="h-3 w-3" />
+                      <span>Ping</span>
+                    </button>
                   </div>
                   <div className="mt-2.5 space-y-2 text-xs">
                     <div className="flex justify-between items-center">
                       <span className="flex items-center gap-1.5 text-foreground">
-                        <Database className="h-3.5 w-3.5 text-purple-400" /> ClickHouse
+                        <Database className="h-3.5 w-3.5 text-purple-600 dark:text-purple-400" />
+                        ClickHouse
                       </span>
                       <span
                         className={cn(
-                          'px-1.5 py-0.5 text-[10px] rounded font-mono',
+                          'px-1.5 py-0.5 text-[10px] rounded font-mono font-semibold',
                           health?.services.clickhouse === 'up'
-                            ? 'bg-emerald-500/15 text-emerald-500'
-                            : 'bg-rose-500/15 text-rose-500',
+                            ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400'
+                            : 'bg-rose-500/15 text-rose-700 dark:text-rose-400',
                         )}
                       >
                         {health?.services.clickhouse === 'up' ? 'UP' : 'DOWN'}
@@ -516,14 +649,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     </div>
                     <div className="flex justify-between items-center">
                       <span className="flex items-center gap-1.5 text-foreground">
-                        <Radio className="h-3.5 w-3.5 text-amber-400" /> Redis Streams
+                        <Radio className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
+                        Redis Streams
                       </span>
                       <span
                         className={cn(
-                          'px-1.5 py-0.5 text-[10px] rounded font-mono',
+                          'px-1.5 py-0.5 text-[10px] rounded font-mono font-semibold',
                           health?.services.redis === 'up'
-                            ? 'bg-emerald-500/15 text-emerald-500'
-                            : 'bg-rose-500/15 text-rose-500',
+                            ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400'
+                            : 'bg-rose-500/15 text-rose-700 dark:text-rose-400',
                         )}
                       >
                         {health?.services.redis === 'up' ? 'UP' : 'DOWN'}
@@ -531,14 +665,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     </div>
                     <div className="flex justify-between items-center">
                       <span className="flex items-center gap-1.5 text-foreground">
-                        <Server className="h-3.5 w-3.5 text-blue-400" /> PostgreSQL
+                        <Server className="h-3.5 w-3.5 text-blue-600 dark:text-blue-400" />
+                        PostgreSQL
                       </span>
                       <span
                         className={cn(
-                          'px-1.5 py-0.5 text-[10px] rounded font-mono',
+                          'px-1.5 py-0.5 text-[10px] rounded font-mono font-semibold',
                           health?.services.postgres === 'up'
-                            ? 'bg-emerald-500/15 text-emerald-500'
-                            : 'bg-rose-500/15 text-rose-500',
+                            ? 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-400'
+                            : 'bg-rose-500/15 text-rose-700 dark:text-rose-400',
                         )}
                       >
                         {health?.services.postgres === 'up' ? 'UP' : 'DOWN'}
@@ -551,39 +686,125 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         </header>
 
-        {/* Mobile Slide-Over Menu */}
+        {/* Mobile Slide-Over Menu with Backdrop */}
         {mobileMenuOpen && (
-          <div className="md:hidden border-b border-border bg-card p-4 space-y-4 animate-in slide-in-from-top-2">
-            <div>
-              <div className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground mb-1">
-                Active Project
-              </div>
-              <div className="text-sm font-semibold">{activeProject?.name}</div>
-            </div>
-            <nav className="space-y-1">
-              {[...navItems, ...settingsItems].map((item) => (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  onClick={() => setMobileMenuOpen(false)}
-                  className="flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-accent"
+          <div className="md:hidden fixed inset-0 top-14 z-40">
+            <div
+              className="fixed inset-0 top-14 bg-black/60 backdrop-blur-sm"
+              onClick={() => setMobileMenuOpen(false)}
+              aria-hidden="true"
+            />
+            <div className="relative bg-card border-b border-border shadow-2xl p-4 space-y-4 max-h-[calc(100vh-3.5rem)] overflow-y-auto animate-in slide-in-from-top-2 duration-150">
+              {/* Mobile Project Switcher */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <span className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                    Active Project ({projects.length})
+                  </span>
+                  <button
+                    type="button"
+                    onClick={openCreateModal}
+                    className="inline-flex items-center gap-1 text-[11px] font-medium text-primary hover:underline"
+                  >
+                    <Plus className="h-3 w-3" />
+                    New Project
+                  </button>
+                </div>
+                <Select
+                  aria-label="Switch active project"
+                  wrapperClassName="w-full"
+                  className="h-9 bg-secondary/60 font-medium"
+                  value={activeProject?.id || ''}
+                  onChange={(e) => {
+                    const next = projects.find((p) => p.id === e.target.value);
+                    if (next) {
+                      setActiveProject(next);
+                      setMobileMenuOpen(false);
+                    }
+                  }}
                 >
-                  <item.icon className="h-4 w-4" />
-                  <span>{item.label}</span>
-                </Link>
-              ))}
-            </nav>
-            <div className="pt-3 border-t border-border flex items-center justify-between">
-              <span className="text-xs text-muted-foreground">{user?.email}</span>
-              <Button size="xs" variant="destructive" onClick={logout}>
-                Log out
-              </Button>
+                  {projects.map((proj) => (
+                    <option key={proj.id} value={proj.id}>
+                      {proj.name} ({proj.slug})
+                    </option>
+                  ))}
+                </Select>
+              </div>
+
+              {/* Mobile Nav Sections */}
+              <div className="space-y-4">
+                <div>
+                  <div className="px-2 mb-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                    Observability
+                  </div>
+                  <nav className="space-y-0.5">
+                    {navItems.map((item) => {
+                      const active = isRouteActive(item.href);
+                      return (
+                        <Link
+                          key={item.href}
+                          href={item.href}
+                          onClick={() => setMobileMenuOpen(false)}
+                          className={cn(
+                            'flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium transition-colors',
+                            active
+                              ? 'bg-primary/15 text-primary border border-primary/20'
+                              : 'text-muted-foreground hover:text-foreground hover:bg-accent',
+                          )}
+                        >
+                          <item.icon className="h-4 w-4" />
+                          <span>{item.label}</span>
+                        </Link>
+                      );
+                    })}
+                  </nav>
+                </div>
+
+                <div>
+                  <div className="px-2 mb-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                    Configuration
+                  </div>
+                  <nav className="space-y-0.5">
+                    {settingsItems.map((item) => {
+                      const active = isRouteActive(item.href);
+                      return (
+                        <Link
+                          key={item.href}
+                          href={item.href}
+                          onClick={() => setMobileMenuOpen(false)}
+                          className={cn(
+                            'flex items-center gap-2.5 px-3 py-2 rounded-lg text-xs font-medium transition-colors',
+                            active
+                              ? 'bg-primary/15 text-primary border border-primary/20'
+                              : 'text-muted-foreground hover:text-foreground hover:bg-accent',
+                          )}
+                        >
+                          <item.icon className="h-4 w-4" />
+                          <span>{item.label}</span>
+                        </Link>
+                      );
+                    })}
+                  </nav>
+                </div>
+              </div>
+
+              <div className="pt-3 border-t border-border flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="text-xs font-semibold text-foreground truncate">
+                    {user.name || user.email}
+                  </div>
+                  <div className="text-[11px] text-muted-foreground truncate">{user.email}</div>
+                </div>
+                <Button size="xs" variant="destructive" onClick={logout}>
+                  Log out
+                </Button>
+              </div>
             </div>
           </div>
         )}
 
         {/* Page Children */}
-        <main className="flex-1">{children}</main>
+        <main className="flex-1 min-w-0">{children}</main>
       </div>
 
       {/* ========================================================= */}
@@ -591,47 +812,65 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       {/* ========================================================= */}
       <Modal
         isOpen={createModalOpen}
-        onClose={() => setCreateModalOpen(false)}
+        onClose={() => !isCreatingProject && setCreateModalOpen(false)}
         title="Create New Project"
         subtitle="Projects isolate traces, incidents, alerts, and API ingestion keys."
         maxWidth="md"
       >
-        <form onSubmit={handleCreateProjectSubmit} className="space-y-4">
+        <form onSubmit={handleCreateProjectSubmit} noValidate className="space-y-4">
           {createError && (
-            <div className="p-3 text-xs rounded-lg border border-rose-500/30 bg-rose-500/10 text-rose-500">
+            <div
+              role="alert"
+              className="p-3 text-xs rounded-lg border border-destructive/30 bg-destructive/10 text-destructive"
+            >
               {createError}
             </div>
           )}
 
           <div>
-            <label className="block text-xs font-medium text-foreground mb-1">
-              Project Name <span className="text-rose-500">*</span>
+            <label
+              htmlFor="new-project-name"
+              className="block text-xs font-medium text-foreground mb-1"
+            >
+              Project Name <span className="text-destructive">*</span>
             </label>
             <input
+              id="new-project-name"
               type="text"
               value={newProjectName}
               onChange={(e) => {
-                setNewProjectName(e.target.value);
-                if (!newProjectSlug || newProjectSlug === newProjectName.toLowerCase().replace(/[^a-z0-9]+/g, '-')) {
-                  setNewProjectSlug(e.target.value.toLowerCase().replace(/[^a-z0-9]+/g, '-'));
+                const val = e.target.value;
+                setNewProjectName(val);
+                if (!slugManuallyEdited) {
+                  setNewProjectSlug(slugifyProjectName(val));
                 }
+                if (createError) setCreateError(null);
               }}
               placeholder="e.g. Acme Backend Services"
-              required
-              className="w-full h-9 px-3 rounded-lg border border-border bg-background text-xs focus:outline-none focus:ring-1 focus:ring-primary"
+              disabled={isCreatingProject}
+              className="w-full h-9 px-3 rounded-lg border border-border bg-background text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary"
             />
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-foreground mb-1">
+            <label
+              htmlFor="new-project-slug"
+              className="block text-xs font-medium text-foreground mb-1"
+            >
               Project Slug <span className="text-muted-foreground">(URL identifier)</span>
             </label>
             <input
+              id="new-project-slug"
               type="text"
               value={newProjectSlug}
-              onChange={(e) => setNewProjectSlug(e.target.value)}
+              onChange={(e) => {
+                setSlugManuallyEdited(true);
+                setNewProjectSlug(e.target.value.toLowerCase());
+                if (createError) setCreateError(null);
+              }}
               placeholder="e.g. acme-backend-services"
-              className="w-full h-9 px-3 rounded-lg border border-border bg-background text-xs font-mono focus:outline-none focus:ring-1 focus:ring-primary"
+              disabled={isCreatingProject}
+              className="w-full h-9 px-3 rounded-lg border border-border bg-background text-xs font-mono text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary"
             />
           </div>
 
@@ -640,8 +879,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               <Zap className="h-3.5 w-3.5 text-primary" /> Automatic Provisioning
             </div>
             <div>
-              Creating a project automatically generates an initial <code>tp_live_...</code> API
-              key ready for OpenTelemetry collector ingestion.
+              Creating a project automatically generates an initial{' '}
+              <code className="font-mono text-foreground">tp_live_...</code> API key ready for
+              OpenTelemetry collector ingestion.
             </div>
           </div>
 
@@ -650,6 +890,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               type="button"
               variant="outline"
               size="sm"
+              disabled={isCreatingProject}
               onClick={() => setCreateModalOpen(false)}
             >
               Cancel
@@ -665,6 +906,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <CommandPalette
         isOpen={commandOpen}
         onClose={() => setCommandOpen(false)}
+        onCreateProject={openCreateModal}
       />
     </div>
   );

@@ -1,6 +1,6 @@
 'use client';
 
-import React, { Suspense, useCallback, useEffect, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import {
   ArrowDownUp,
   ArrowLeftRight,
@@ -60,23 +60,54 @@ function ServiceMapContent() {
   const [selectedEdgeId, setSelectedEdgeId] = useState<string | null>(null);
   const [copiedCmd, setCopiedCmd] = useState(false);
 
+  const requestSeqRef = useRef(0);
+  const prevProjectIdRef = useRef<string | undefined>(activeProject?.id);
+
+  // Clear selection & stale topology immediately when switching active project
+  useEffect(() => {
+    if (
+      prevProjectIdRef.current !== undefined &&
+      prevProjectIdRef.current !== activeProject?.id
+    ) {
+      setSelectedNodeId(null);
+      setSelectedEdgeId(null);
+      setTopology(null);
+      setError(null);
+      setIsLoading(true);
+    }
+    prevProjectIdRef.current = activeProject?.id;
+  }, [activeProject?.id]);
+
   const fetchTopology = useCallback(
     async (isManual = false) => {
       if (authLoading) return;
+      const seq = ++requestSeqRef.current;
+
+      if (!activeProject?.id) {
+        setTopology(null);
+        setIsLoading(false);
+        setIsRefreshing(false);
+        return;
+      }
+
       try {
         if (isManual) setIsRefreshing(true);
         setError(null);
         const res = await api.getTopology({
           minutes: getMinutesForRange(timeRange),
-          projectId: activeProject?.id,
+          projectId: activeProject.id,
           includeExternal,
         });
+        if (requestSeqRef.current !== seq) return;
         setTopology(res);
       } catch (err: any) {
+        if (requestSeqRef.current !== seq) return;
         setError(err?.message || 'Failed to load service dependency map.');
       } finally {
-        setIsLoading(false);
-        setIsRefreshing(false);
+        if (requestSeqRef.current === seq) {
+          setIsLoading(false);
+          setIsRefreshing(false);
+        }
       }
     },
     [authLoading, activeProject?.id, timeRange, includeExternal],
@@ -108,7 +139,7 @@ function ServiceMapContent() {
   };
 
   return (
-    <div className="flex flex-col h-[calc(100vh-3.5rem)] bg-background text-foreground overflow-hidden">
+    <div className="flex flex-col min-h-[calc(100vh-3.5rem)] lg:h-[calc(100vh-3.5rem)] bg-background text-foreground lg:overflow-hidden">
       {/* Compact Single-Row Control Bar */}
       <div className="border-b border-border/80 bg-card/70 backdrop-blur-md px-4 sm:px-5 py-2.5 shrink-0">
         <div className="flex flex-wrap items-center justify-between gap-2.5">
@@ -156,16 +187,16 @@ function ServiceMapContent() {
           </div>
 
           {/* Right: Search, Time Window, Toggles */}
-          <div className="flex flex-wrap items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5 w-full sm:w-auto">
             {/* Search Node Filter */}
-            <div className="relative hidden md:block">
+            <div className="relative flex-1 sm:flex-initial min-w-[140px]">
               <Search className="h-3.5 w-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Filter service..."
-                className="h-7 w-40 rounded-lg border border-border bg-secondary/60 pl-7 pr-2.5 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+                className="h-7 w-full sm:w-40 rounded-lg border border-border bg-secondary/60 pl-7 pr-2.5 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary"
               />
             </div>
 
@@ -178,7 +209,7 @@ function ServiceMapContent() {
                   className={cn(
                     'px-2 py-1 rounded-md transition-colors',
                     timeRange === tr
-                      ? 'bg-card text-foreground font-semibold shadow-xs border border-border/80'
+                      ? 'bg-card text-foreground font-semibold shadow-sm border border-border/80'
                       : 'text-muted-foreground hover:text-foreground',
                   )}
                 >
@@ -297,11 +328,13 @@ function ServiceMapContent() {
                     No OpenTelemetry spans were recorded in ClickHouse for the selected window. Start sending spans or run the traffic simulator to visualize your architecture.
                   </p>
                 </div>
-                <div className="flex items-center justify-between gap-2 rounded-lg border border-border bg-secondary/50 px-3 py-2 text-xs font-mono">
-                  <code className="truncate text-foreground">
-                    pnpm simulate:chaos --duration 15 --rps 8
-                  </code>
-                  <Button variant="outline" size="xs" onClick={handleCopySim}>
+                <div className="flex items-center justify-between gap-2 rounded-lg border border-border bg-secondary/50 px-3 py-2 text-xs font-mono min-w-0">
+                  <div className="min-w-0 flex-1 overflow-x-auto text-left">
+                    <code className="whitespace-nowrap text-foreground">
+                      pnpm simulate:chaos --duration 15 --rps 8
+                    </code>
+                  </div>
+                  <Button variant="outline" size="xs" onClick={handleCopySim} className="shrink-0">
                     {copiedCmd ? (
                       <>
                         <Check className="h-3 w-3 text-emerald-500" />

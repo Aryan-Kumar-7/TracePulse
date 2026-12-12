@@ -28,7 +28,7 @@ const badgeVariants = cva(
         cyan:
           'bg-cyan-500/15 text-cyan-700 dark:text-cyan-300 border border-cyan-500/30',
         p1:
-          'bg-rose-500/20 text-rose-700 dark:text-rose-300 border border-rose-500/40 font-semibold shadow-xs shadow-rose-500/10',
+          'bg-rose-500/20 text-rose-700 dark:text-rose-300 border border-rose-500/40 font-semibold shadow-sm shadow-rose-500/10',
         p2:
           'bg-amber-500/20 text-amber-700 dark:text-amber-300 border border-amber-500/40 font-medium',
         p3:

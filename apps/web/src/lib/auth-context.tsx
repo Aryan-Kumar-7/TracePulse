@@ -116,10 +116,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     refreshUser();
   }, [refreshUser]);
 
-  // Redirect unauthenticated users navigating to protected routes without re-fetching /me
+  // Redirect unauthenticated users from protected routes, and authenticated users from login/register
   useEffect(() => {
-    if (!isLoading && !user && !isPublicRoute) {
+    if (isLoading) return;
+    if (!user && !isPublicRoute) {
       router.replace('/login');
+    } else if (user && isPublicRoute) {
+      router.replace('/');
     }
   }, [isLoading, user, isPublicRoute, router]);
 

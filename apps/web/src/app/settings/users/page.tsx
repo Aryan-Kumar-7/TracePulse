@@ -1,19 +1,12 @@
 'use client';
 
-import React, { Suspense, useEffect, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useState } from 'react';
 import {
   AlertCircle,
-  Check,
   CheckCircle2,
-  ExternalLink,
   Github,
-  Mail,
-  Plus,
   RefreshCw,
   Shield,
-  ShieldAlert,
-  ShieldCheck,
-  UserCheck,
   UserPlus,
   Users,
 } from 'lucide-react';
@@ -23,24 +16,31 @@ import type { User } from '@/lib/types';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/card';
 import { Modal } from '@/components/ui/Modal';
+import { Select } from '@/components/ui/Select';
+import { Skeleton } from '@/components/ui/skeleton';
+import { useToast } from '@/components/ui/Toast';
 import { cn } from '@/lib/utils';
 
 function UsersManagementContent() {
-  const { user: currentUser } = useAuth();
+  const { user: currentUser, isLoading: authLoading, isAuthenticated } = useAuth();
+  const { toast } = useToast();
 
   const [users, setUsers] = useState<User[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [updatingUserId, setUpdatingUserId] = useState<string | null>(null);
 
   // Invite modal state
   const [isInviteModalOpen, setIsInviteModalOpen] = useState(false);
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviteName, setInviteName] = useState('');
   const [inviteRole, setInviteRole] = useState<'ADMIN' | 'MEMBER' | 'VIEWER'>('MEMBER');
+  const [inviteError, setInviteError] = useState<string | null>(null);
   const [isInviting, setIsInviting] = useState(false);
   const [inviteResult, setInviteResult] = useState<any | null>(null);
 
-  const fetchUsers = async () => {
+  const fetchUsers = useCallback(async () => {
+    if (authLoading || !isAuthenticated) return;
     try {
       setIsLoading(true);
       setError(null);
@@ -51,39 +51,58 @@ function UsersManagementContent() {
     } finally {
       setIsLoading(false);
     }
-  };
+  }, [authLoading, isAuthenticated]);
 
   useEffect(() => {
     fetchUsers();
-  }, []);
+  }, [fetchUsers]);
 
   const handleRoleChange = async (userId: string, newRole: string) => {
     try {
+      setUpdatingUserId(userId);
+      setError(null);
       await api.updateUserRole(userId, newRole);
+      toast({ variant: 'success', title: `Updated member role to ${newRole}` });
       await fetchUsers();
     } catch (err: any) {
       setError(err?.message || 'Failed to update user role.');
+    } finally {
+      setUpdatingUserId(null);
     }
+  };
+
+  const openInviteModal = () => {
+    setInviteResult(null);
+    setInviteEmail('');
+    setInviteName('');
+    setInviteRole('MEMBER');
+    setInviteError(null);
+    setIsInviteModalOpen(true);
   };
 
   const handleInviteSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!inviteEmail.trim()) return;
+    const trimmedEmail = inviteEmail.trim();
+    if (!trimmedEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail)) {
+      setInviteError('Please enter a valid email address.');
+      return;
+    }
 
     try {
       setIsInviting(true);
-      setError(null);
+      setInviteError(null);
       const res = await api.inviteUser({
-        email: inviteEmail.trim(),
+        email: trimmedEmail,
         name: inviteName.trim() || undefined,
         role: inviteRole,
       });
       setInviteResult(res);
       setInviteEmail('');
       setInviteName('');
+      toast({ variant: 'success', title: `Invited ${res.user.email}` });
       await fetchUsers();
     } catch (err: any) {
-      setError(err?.message || 'Failed to invite user.');
+      setInviteError(err?.message || 'Failed to invite user.');
     } finally {
       setIsInviting(false);
     }
@@ -94,9 +113,9 @@ function UsersManagementContent() {
       {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-border/60">
         <div>
-          <div className="flex items-center gap-2 mb-1">
+          <div className="flex items-center gap-2 mb-1 flex-wrap">
             <h1 className="text-xl font-bold tracking-tight text-foreground font-sans">
-              Team & User Management
+              Team &amp; User Management
             </h1>
             <span className="rounded bg-primary/10 px-2 py-0.5 text-[10px] font-semibold text-primary border border-primary/20 font-mono">
               RBAC Enabled
@@ -109,6 +128,7 @@ function UsersManagementContent() {
 
         <div className="flex items-center gap-2">
           <Button
+            type="button"
             variant="outline"
             size="sm"
             onClick={fetchUsers}
@@ -118,11 +138,9 @@ function UsersManagementContent() {
             Refresh
           </Button>
           <Button
+            type="button"
             size="sm"
-            onClick={() => {
-              setInviteResult(null);
-              setIsInviteModalOpen(true);
-            }}
+            onClick={openInviteModal}
             leftIcon={<UserPlus className="h-3.5 w-3.5" />}
           >
             Invite Member
@@ -131,7 +149,10 @@ function UsersManagementContent() {
       </div>
 
       {error && (
-        <div className="flex items-center gap-2 p-3 text-xs rounded-xl border border-rose-500/30 bg-rose-500/10 text-rose-500">
+        <div
+          role="alert"
+          className="flex items-center gap-2 p-3 text-xs rounded-xl border border-destructive/30 bg-destructive/10 text-destructive"
+        >
           <AlertCircle className="h-4 w-4 shrink-0" />
           <span>{error}</span>
         </div>
@@ -149,115 +170,209 @@ function UsersManagementContent() {
         </div>
 
         {isLoading ? (
-          <div className="p-8 text-center text-xs text-muted-foreground">
-            <RefreshCw className="h-5 w-5 animate-spin mx-auto mb-2 text-primary" />
-            Loading team members...
+          <div className="p-4 space-y-3">
+            {[1, 2, 3].map((i) => (
+              <div key={i} className="flex items-center justify-between gap-4 px-2 py-2">
+                <div className="flex items-center gap-3">
+                  <Skeleton className="h-8 w-8 rounded-full" />
+                  <div className="space-y-1.5">
+                    <Skeleton className="h-3.5 w-32" />
+                    <Skeleton className="h-3 w-44" />
+                  </div>
+                </div>
+                <Skeleton className="h-6 w-20 rounded-md" />
+              </div>
+            ))}
           </div>
         ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="bg-muted/30 border-b border-border/60 text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
-                <tr>
-                  <th className="py-3 px-4">User</th>
-                  <th className="py-3 px-4">Role</th>
-                  <th className="py-3 px-4">GitHub Account</th>
-                  <th className="py-3 px-4">Joined Date</th>
-                  <th className="py-3 px-4 text-right">Change Role</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-border/60">
-                {users.map((u) => {
-                  const isCurrent = u.id === currentUser?.id;
-                  const initials =
-                    u.name
-                      ?.split(' ')
-                      .map((n) => n[0])
-                      .join('')
-                      .toUpperCase()
-                      .slice(0, 2) ||
-                    u.email.slice(0, 2).toUpperCase();
+          <>
+            {/* Mobile Card List */}
+            <div className="md:hidden divide-y divide-border/60">
+              {users.map((u) => {
+                const isCurrent = u.id === currentUser?.id;
+                const initials =
+                  u.name
+                    ?.split(' ')
+                    .map((n) => n[0])
+                    .join('')
+                    .toUpperCase()
+                    .slice(0, 2) || u.email.slice(0, 2).toUpperCase();
 
-                  return (
-                    <tr key={u.id} className="hover:bg-accent/30 transition-colors">
-                      <td className="py-3 px-4 font-medium text-foreground">
-                        <div className="flex items-center gap-3">
-                          {u.avatarUrl ? (
-                            <img
-                              src={u.avatarUrl}
-                              alt={u.name || u.email}
-                              className="h-8 w-8 rounded-full border border-border object-cover shrink-0"
-                            />
-                          ) : (
-                            <div className="h-8 w-8 rounded-full bg-gradient-to-tr from-blue-600 to-indigo-600 text-white font-bold text-xs flex items-center justify-center shrink-0">
-                              {initials}
-                            </div>
-                          )}
-                          <div>
-                            <div className="font-semibold text-foreground flex items-center gap-1.5">
-                              <span>{u.name || u.email.split('@')[0]}</span>
-                              {isCurrent && (
-                                <span className="rounded bg-primary/10 text-primary text-[9px] px-1.5 py-0.2 font-mono font-bold">
-                                  You
-                                </span>
-                              )}
-                            </div>
-                            <div className="text-[11px] text-muted-foreground font-normal">
-                              {u.email}
-                            </div>
+                return (
+                  <div key={u.id} className="p-4 space-y-3 text-xs">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        {u.avatarUrl ? (
+                          <img
+                            src={u.avatarUrl}
+                            alt={u.name || u.email}
+                            className="h-8 w-8 rounded-full border border-border object-cover shrink-0"
+                          />
+                        ) : (
+                          <div className="h-8 w-8 rounded-full bg-gradient-to-tr from-blue-600 to-indigo-600 text-white font-bold text-xs flex items-center justify-center shrink-0">
+                            {initials}
+                          </div>
+                        )}
+                        <div className="min-w-0">
+                          <div className="font-semibold text-foreground flex items-center gap-1.5">
+                            <span className="truncate">{u.name || u.email.split('@')[0]}</span>
+                            {isCurrent && (
+                              <span className="rounded bg-primary/10 text-primary text-[9px] px-1.5 py-0.5 font-mono font-bold shrink-0">
+                                You
+                              </span>
+                            )}
+                          </div>
+                          <div className="text-[11px] text-muted-foreground break-all">
+                            {u.email}
                           </div>
                         </div>
-                      </td>
+                      </div>
+                    </div>
 
-                      <td className="py-3 px-4">
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                      <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
                         <span
                           className={cn(
                             'inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-mono font-semibold border',
                             u.role === 'ADMIN'
-                              ? 'bg-purple-500/10 text-purple-600 dark:text-purple-400 border-purple-500/20'
+                              ? 'bg-purple-500/10 text-purple-700 dark:text-purple-400 border-purple-500/20'
                               : u.role === 'MEMBER'
-                                ? 'bg-blue-500/10 text-blue-600 dark:text-blue-400 border-blue-500/20'
-                                : 'bg-slate-500/10 text-slate-600 dark:text-slate-400 border-slate-500/20',
+                                ? 'bg-blue-500/10 text-blue-700 dark:text-blue-400 border-blue-500/20'
+                                : 'bg-secondary text-muted-foreground border-border',
                           )}
                         >
                           <Shield className="h-2.5 w-2.5" />
                           {u.role}
                         </span>
-                      </td>
+                        <span className="font-mono">
+                          {new Date(u.createdAt).toLocaleDateString()}
+                        </span>
+                      </div>
 
-                      <td className="py-3 px-4 text-muted-foreground">
-                        {u.githubId ? (
-                          <span className="flex items-center gap-1.5 font-mono text-[11px] text-foreground">
-                            <Github className="h-3.5 w-3.5 text-muted-foreground" />
-                            {u.githubId.replace(/^local-gh-/, '@')}
+                      <Select
+                        aria-label={`Change role for ${u.email}`}
+                        className="h-7 bg-background"
+                        value={u.role}
+                        disabled={updatingUserId === u.id}
+                        onChange={(e) => handleRoleChange(u.id, e.target.value)}
+                      >
+                        <option value="ADMIN">ADMIN</option>
+                        <option value="MEMBER">MEMBER</option>
+                        <option value="VIEWER">VIEWER</option>
+                      </Select>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+
+            {/* Desktop Table */}
+            <div className="hidden md:block overflow-x-auto">
+              <table className="w-full text-left text-xs">
+                <thead className="bg-muted/30 border-b border-border/60 text-[11px] font-semibold text-muted-foreground uppercase tracking-wider">
+                  <tr>
+                    <th className="py-3 px-4">User</th>
+                    <th className="py-3 px-4">Role</th>
+                    <th className="py-3 px-4">GitHub Account</th>
+                    <th className="py-3 px-4">Joined Date</th>
+                    <th className="py-3 px-4 text-right">Change Role</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-border/60">
+                  {users.map((u) => {
+                    const isCurrent = u.id === currentUser?.id;
+                    const initials =
+                      u.name
+                        ?.split(' ')
+                        .map((n) => n[0])
+                        .join('')
+                        .toUpperCase()
+                        .slice(0, 2) || u.email.slice(0, 2).toUpperCase();
+
+                    return (
+                      <tr key={u.id} className="hover:bg-accent/30 transition-colors">
+                        <td className="py-3 px-4 font-medium text-foreground">
+                          <div className="flex items-center gap-3">
+                            {u.avatarUrl ? (
+                              <img
+                                src={u.avatarUrl}
+                                alt={u.name || u.email}
+                                className="h-8 w-8 rounded-full border border-border object-cover shrink-0"
+                              />
+                            ) : (
+                              <div className="h-8 w-8 rounded-full bg-gradient-to-tr from-blue-600 to-indigo-600 text-white font-bold text-xs flex items-center justify-center shrink-0">
+                                {initials}
+                              </div>
+                            )}
+                            <div className="min-w-0">
+                              <div className="font-semibold text-foreground flex items-center gap-1.5">
+                                <span className="truncate">{u.name || u.email.split('@')[0]}</span>
+                                {isCurrent && (
+                                  <span className="rounded bg-primary/10 text-primary text-[9px] px-1.5 py-0.5 font-mono font-bold shrink-0">
+                                    You
+                                  </span>
+                                )}
+                              </div>
+                              <div className="text-[11px] text-muted-foreground font-normal truncate">
+                                {u.email}
+                              </div>
+                            </div>
+                          </div>
+                        </td>
+
+                        <td className="py-3 px-4">
+                          <span
+                            className={cn(
+                              'inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-mono font-semibold border',
+                              u.role === 'ADMIN'
+                                ? 'bg-purple-500/10 text-purple-700 dark:text-purple-400 border-purple-500/20'
+                                : u.role === 'MEMBER'
+                                  ? 'bg-blue-500/10 text-blue-700 dark:text-blue-400 border-blue-500/20'
+                                  : 'bg-secondary text-muted-foreground border-border',
+                            )}
+                          >
+                            <Shield className="h-2.5 w-2.5" />
+                            {u.role}
                           </span>
-                        ) : (
-                          <span className="text-muted-foreground italic text-[11px]">
-                            Email user
-                          </span>
-                        )}
-                      </td>
+                        </td>
 
-                      <td className="py-3 px-4 text-muted-foreground font-mono text-[11px]">
-                        {new Date(u.createdAt).toLocaleDateString()}
-                      </td>
+                        <td className="py-3 px-4 text-muted-foreground">
+                          {u.githubId ? (
+                            <span className="flex items-center gap-1.5 font-mono text-[11px] text-foreground">
+                              <Github className="h-3.5 w-3.5 text-muted-foreground" />
+                              {u.githubId.replace(/^local-gh-/, '@')}
+                            </span>
+                          ) : (
+                            <span className="text-muted-foreground italic text-[11px]">
+                              Email user
+                            </span>
+                          )}
+                        </td>
 
-                      <td className="py-3 px-4 text-right">
-                        <select
-                          value={u.role}
-                          onChange={(e) => handleRoleChange(u.id, e.target.value)}
-                          className="h-7 px-2 text-xs rounded-lg border border-border bg-background text-foreground focus:outline-none focus:ring-1 focus:ring-primary cursor-pointer"
-                        >
-                          <option value="ADMIN">ADMIN</option>
-                          <option value="MEMBER">MEMBER</option>
-                          <option value="VIEWER">VIEWER</option>
-                        </select>
-                      </td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
-          </div>
+                        <td className="py-3 px-4 text-muted-foreground font-mono text-[11px]">
+                          {new Date(u.createdAt).toLocaleDateString()}
+                        </td>
+
+                        <td className="py-3 px-4 text-right">
+                          <Select
+                            aria-label={`Change role for ${u.email}`}
+                            className="h-7 bg-background"
+                            value={u.role}
+                            disabled={updatingUserId === u.id}
+                            onChange={(e) => handleRoleChange(u.id, e.target.value)}
+                          >
+                            <option value="ADMIN">ADMIN</option>
+                            <option value="MEMBER">MEMBER</option>
+                            <option value="VIEWER">VIEWER</option>
+                          </Select>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </>
         )}
       </Card>
 
@@ -265,8 +380,10 @@ function UsersManagementContent() {
       <Modal
         isOpen={isInviteModalOpen}
         onClose={() => {
+          if (isInviting) return;
           setIsInviteModalOpen(false);
           setInviteResult(null);
+          setInviteError(null);
         }}
         title={inviteResult ? 'Team Member Provisioned' : 'Invite Team Member'}
         subtitle={
@@ -278,7 +395,7 @@ function UsersManagementContent() {
       >
         {inviteResult ? (
           <div className="space-y-4">
-            <div className="p-3.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 text-xs text-emerald-600 dark:text-emerald-400 flex items-start gap-2.5">
+            <div className="p-3.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 text-xs text-emerald-700 dark:text-emerald-400 flex items-start gap-2.5">
               <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5" />
               <div>
                 User <strong>{inviteResult.user.email}</strong> was provisioned successfully.
@@ -286,10 +403,14 @@ function UsersManagementContent() {
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-foreground mb-1">
+              <label
+                htmlFor="invite-temp-password"
+                className="block text-xs font-medium text-foreground mb-1"
+              >
                 Temporary Password
               </label>
               <input
+                id="invite-temp-password"
                 type="text"
                 readOnly
                 value={inviteResult.temporaryPassword}
@@ -299,6 +420,7 @@ function UsersManagementContent() {
 
             <div className="pt-2 flex justify-end">
               <Button
+                type="button"
                 size="sm"
                 onClick={() => {
                   setIsInviteModalOpen(false);
@@ -310,47 +432,74 @@ function UsersManagementContent() {
             </div>
           </div>
         ) : (
-          <form onSubmit={handleInviteSubmit} className="space-y-4">
+          <form onSubmit={handleInviteSubmit} noValidate className="space-y-4">
+            {inviteError && (
+              <div
+                role="alert"
+                className="p-3 text-xs rounded-lg border border-destructive/30 bg-destructive/10 text-destructive"
+              >
+                {inviteError}
+              </div>
+            )}
+
             <div>
-              <label className="block text-xs font-medium text-foreground mb-1">
-                Email Address <span className="text-rose-500">*</span>
+              <label
+                htmlFor="invite-email"
+                className="block text-xs font-medium text-foreground mb-1"
+              >
+                Email Address <span className="text-destructive">*</span>
               </label>
               <input
+                id="invite-email"
                 type="email"
                 value={inviteEmail}
-                onChange={(e) => setInviteEmail(e.target.value)}
+                onChange={(e) => {
+                  setInviteEmail(e.target.value);
+                  if (inviteError) setInviteError(null);
+                }}
                 placeholder="colleague@company.com"
-                required
-                className="w-full h-9 px-3 rounded-lg border border-border bg-background text-xs focus:outline-none focus:ring-1 focus:ring-primary"
+                disabled={isInviting}
+                className="w-full h-9 px-3 rounded-lg border border-border bg-background text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-foreground mb-1">
+              <label
+                htmlFor="invite-name"
+                className="block text-xs font-medium text-foreground mb-1"
+              >
                 Full Name <span className="text-muted-foreground">(optional)</span>
               </label>
               <input
+                id="invite-name"
                 type="text"
                 value={inviteName}
                 onChange={(e) => setInviteName(e.target.value)}
                 placeholder="e.g. Grace Hopper"
-                className="w-full h-9 px-3 rounded-lg border border-border bg-background text-xs focus:outline-none focus:ring-1 focus:ring-primary"
+                disabled={isInviting}
+                className="w-full h-9 px-3 rounded-lg border border-border bg-background text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
               />
             </div>
 
             <div>
-              <label className="block text-xs font-medium text-foreground mb-1">
-                Role & Permissions
-              </label>
-              <select
-                value={inviteRole}
-                onChange={(e) => setInviteRole(e.target.value as any)}
-                className="w-full h-9 px-3 rounded-lg border border-border bg-background text-xs focus:outline-none focus:ring-1 focus:ring-primary"
+              <label
+                htmlFor="invite-role"
+                className="block text-xs font-medium text-foreground mb-1"
               >
-                <option value="ADMIN">ADMIN — Full access to all projects, keys, and alerts</option>
-                <option value="MEMBER">MEMBER — Can view telemetry and create alert rules</option>
-                <option value="VIEWER">VIEWER — Read-only access to traces and incidents</option>
-              </select>
+                Role &amp; Permissions
+              </label>
+              <Select
+                id="invite-role"
+                wrapperClassName="w-full"
+                className="h-9 bg-background"
+                value={inviteRole}
+                disabled={isInviting}
+                onChange={(e) => setInviteRole(e.target.value as 'ADMIN' | 'MEMBER' | 'VIEWER')}
+              >
+                <option value="ADMIN">ADMIN — Full workspace access</option>
+                <option value="MEMBER">MEMBER — View &amp; configure alerts</option>
+                <option value="VIEWER">VIEWER — Read-only telemetry</option>
+              </Select>
             </div>
 
             <div className="pt-2 flex items-center justify-end gap-2 border-t border-border/60">
@@ -358,6 +507,7 @@ function UsersManagementContent() {
                 type="button"
                 variant="outline"
                 size="sm"
+                disabled={isInviting}
                 onClick={() => setIsInviteModalOpen(false)}
               >
                 Cancel

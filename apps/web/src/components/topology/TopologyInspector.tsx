@@ -207,18 +207,18 @@ export function TopologyInspector({
           </div>
 
           <div className="pt-2 border-t border-border/60 flex flex-col gap-2">
-            <Link
-              href={
-                targetNode?.sampleTraceId
-                  ? `/traces?id=${encodeURIComponent(targetNode.sampleTraceId)}`
-                  : '/traces'
-              }
-            >
-              <Button variant="primary" size="sm" className="w-full">
+            <Button asChild variant="primary" size="sm" className="w-full">
+              <Link
+                href={
+                  targetNode?.sampleTraceId
+                    ? `/traces?id=${encodeURIComponent(targetNode.sampleTraceId)}`
+                    : '/traces'
+                }
+              >
                 <Layers className="h-3.5 w-3.5" />
                 Explore Distributed Traces
-              </Button>
-            </Link>
+              </Link>
+            </Button>
           </div>
         </div>
       </aside>
@@ -486,32 +486,32 @@ export function TopologyInspector({
 
         {/* 1-Click Navigation Actions */}
         <div className="pt-3 border-t border-border/60 flex flex-col gap-2">
-          <Link
-            href={
-              selectedNode.sampleTraceId
-                ? `/traces?id=${encodeURIComponent(selectedNode.sampleTraceId)}`
-                : '/traces'
-            }
-          >
-            <Button variant="primary" size="sm" className="w-full">
+          <Button asChild variant="primary" size="sm" className="w-full">
+            <Link
+              href={
+                selectedNode.sampleTraceId
+                  ? `/traces?id=${encodeURIComponent(selectedNode.sampleTraceId)}`
+                  : '/traces'
+              }
+            >
               <Layers className="h-3.5 w-3.5" />
               {selectedNode.sampleTraceId
                 ? 'Inspect Sample Trace Waterfall'
                 : 'Open Trace Explorer'}
               <ExternalLink className="h-3 w-3 ml-auto opacity-80" />
-            </Button>
-          </Link>
+            </Link>
+          </Button>
 
           {!selectedNode.isVirtual && (
-            <Link
-              href={`/incidents?serviceName=${encodeURIComponent(selectedNode.label)}`}
-            >
-              <Button variant="outline" size="sm" className="w-full">
+            <Button asChild variant="outline" size="sm" className="w-full">
+              <Link
+                href={`/incidents?serviceName=${encodeURIComponent(selectedNode.label)}`}
+              >
                 <ShieldAlert className="h-3.5 w-3.5" />
                 View Service Incidents
                 <ExternalLink className="h-3 w-3 ml-auto opacity-70" />
-              </Button>
-            </Link>
+              </Link>
+            </Button>
           )}
         </div>
       </div>

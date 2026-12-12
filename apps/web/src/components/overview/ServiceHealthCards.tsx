@@ -73,7 +73,7 @@ export function ServiceHealthCards({
                   className={cn(
                     'px-2.5 py-1 rounded-md font-medium text-xs transition-colors',
                     activeTab === 'chaos'
-                      ? 'bg-card text-foreground shadow-xs border border-border'
+                      ? 'bg-card text-foreground shadow-sm border border-border'
                       : 'text-muted-foreground hover:text-foreground',
                   )}
                 >
@@ -84,7 +84,7 @@ export function ServiceHealthCards({
                   className={cn(
                     'px-2.5 py-1 rounded-md font-medium text-xs transition-colors',
                     activeTab === 'normal'
-                      ? 'bg-card text-foreground shadow-xs border border-border'
+                      ? 'bg-card text-foreground shadow-sm border border-border'
                       : 'text-muted-foreground hover:text-foreground',
                   )}
                 >
@@ -95,7 +95,7 @@ export function ServiceHealthCards({
                   className={cn(
                     'px-2.5 py-1 rounded-md font-medium text-xs transition-colors',
                     activeTab === 'curl'
-                      ? 'bg-card text-foreground shadow-xs border border-border'
+                      ? 'bg-card text-foreground shadow-sm border border-border'
                       : 'text-muted-foreground hover:text-foreground',
                   )}
                 >
@@ -108,10 +108,12 @@ export function ServiceHealthCards({
               </span>
             </div>
 
-            <div className="flex items-center justify-between gap-3 p-2.5 rounded-lg bg-card border border-border/80 font-mono text-xs">
-              <code className="text-primary truncate select-all">
-                {snippets[activeTab]}
-              </code>
+            <div className="flex items-center justify-between gap-3 p-2.5 rounded-lg bg-card border border-border/80 font-mono text-xs min-w-0">
+              <div className="min-w-0 flex-1 overflow-x-auto">
+                <code className="text-primary whitespace-nowrap select-all">
+                  {snippets[activeTab]}
+                </code>
+              </div>
               <Button
                 variant="outline"
                 size="xs"
@@ -168,7 +170,7 @@ export function ServiceHealthCards({
               'group relative p-5 transition-all duration-150 hover:shadow-md specular-card flex flex-col justify-between',
               hasAnomaly
                 ? 'border-destructive/40 bg-destructive/[0.02]'
-                : 'border-border hover:border-slate-300 dark:hover:border-white/[0.14]',
+                : 'border-border hover:border-foreground/20',
             )}
           >
             <div>
