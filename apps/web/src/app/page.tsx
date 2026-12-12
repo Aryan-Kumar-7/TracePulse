@@ -23,6 +23,7 @@ import {
   Zap,
 } from 'lucide-react';
 import { api } from '@/lib/api';
+import { useAuth } from '@/lib/auth-context';
 import type { Incident, ServiceMetrics } from '@/lib/types';
 import { formatMs, formatNumber, formatPercent, cn } from '@/lib/utils';
 import { Navbar } from '@/components/layout/Navbar';
@@ -38,6 +39,7 @@ import { DashboardSkeleton } from '@/components/layout/Skeletons';
 function DashboardContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const { activeProject, isLoading: authLoading } = useAuth();
   const initialTrace = searchParams?.get('traceId') || null;
   const initialTab = (searchParams?.get('tab') as any) || 'overview';
 
@@ -77,8 +79,8 @@ function DashboardContent() {
       const minutes = getMinutesForRange(timeRange);
 
       const [metricsRes, incidentsRes] = await Promise.allSettled([
-        api.getServiceMetrics(minutes),
-        api.getIncidents({ limit: 50 }),
+        api.getServiceMetrics(minutes, activeProject?.id),
+        api.getIncidents({ projectId: activeProject?.id, limit: 50 }),
       ]);
 
       if (metricsRes.status === 'fulfilled') {
@@ -102,17 +104,18 @@ function DashboardContent() {
     }
   };
 
-  // Re-fetch whenever time range changes
+  // Re-fetch whenever time range or active project changes
   useEffect(() => {
+    if (authLoading) return;
     fetchData();
-  }, [timeRange]);
+  }, [timeRange, activeProject?.id, authLoading]);
 
   // Polling controller
   useEffect(() => {
-    if (pollingInterval <= 0) return;
+    if (pollingInterval <= 0 || authLoading) return;
     const interval = setInterval(() => fetchData(false), pollingInterval);
     return () => clearInterval(interval);
-  }, [pollingInterval, timeRange]);
+  }, [pollingInterval, timeRange, activeProject?.id, authLoading]);
 
   // Compute Global Aggregates
   const totalSpans = services.reduce(

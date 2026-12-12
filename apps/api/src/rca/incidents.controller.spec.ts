@@ -2,12 +2,14 @@ import { describe, it, expect, beforeEach, vi } from 'vitest';
 import { ForbiddenException, NotFoundException } from '@nestjs/common';
 import { GUARDS_METADATA } from '@nestjs/common/constants';
 import { IncidentsController } from './incidents.controller';
+import { TracesController } from './traces.controller';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 
 describe('IncidentsController', () => {
   let controller: IncidentsController;
   let mockPrisma: any;
   let mockRcaService: any;
+  let mockIncidentChatService: any;
 
   const user1 = { id: 'user-1', email: 'alice@example.com' };
 
@@ -28,7 +30,17 @@ describe('IncidentsController', () => {
       updateIncidentStatus: vi.fn(),
     };
 
-    controller = new IncidentsController(mockPrisma, mockRcaService);
+    mockIncidentChatService = {
+      getMessages: vi.fn(),
+      sendMessage: vi.fn(),
+      clearMessages: vi.fn(),
+    };
+
+    controller = new IncidentsController(
+      mockPrisma,
+      mockRcaService,
+      mockIncidentChatService,
+    );
   });
 
   it('is protected by JwtAuthGuard', () => {
@@ -162,5 +174,77 @@ describe('IncidentsController', () => {
       'inc-1',
       'RESOLVED',
     );
+  });
+
+  it('enforces ownership on GET, POST, and DELETE /incidents/:id/chat routes', async () => {
+    // Reject unowned incident across all 3 chat routes
+    for (const call of [
+      () => controller.getIncidentChat(user1, 'inc-2'),
+      () =>
+        controller.sendIncidentChatMessage(user1, 'inc-2', {
+          message: 'Which span failed?',
+        }),
+      () => controller.clearIncidentChat(user1, 'inc-2'),
+    ]) {
+      mockPrisma.incident.findUnique.mockResolvedValueOnce({
+        id: 'inc-2',
+        project: { id: 'proj-2', ownerId: 'user-2' },
+      });
+      await expect(call()).rejects.toThrow(ForbiddenException);
+    }
+
+    expect(mockIncidentChatService.getMessages).not.toHaveBeenCalled();
+    expect(mockIncidentChatService.sendMessage).not.toHaveBeenCalled();
+    expect(mockIncidentChatService.clearMessages).not.toHaveBeenCalled();
+
+    // Reject missing incident
+    mockPrisma.incident.findUnique.mockResolvedValueOnce(null);
+    await expect(controller.getIncidentChat(user1, 'missing')).rejects.toThrow(
+      NotFoundException,
+    );
+
+    // Allow owned incident
+    mockPrisma.incident.findUnique.mockResolvedValueOnce({
+      id: 'inc-1',
+      project: { id: 'proj-1', ownerId: 'user-1' },
+    });
+    mockIncidentChatService.getMessages.mockResolvedValueOnce([{ id: 'm1' }]);
+    const history = await controller.getIncidentChat(user1, 'inc-1');
+    expect(history).toEqual({ incidentId: 'inc-1', messages: [{ id: 'm1' }] });
+
+    mockPrisma.incident.findUnique.mockResolvedValueOnce({
+      id: 'inc-1',
+      project: { id: 'proj-1', ownerId: 'user-1' },
+    });
+    mockIncidentChatService.sendMessage.mockResolvedValueOnce({
+      incidentId: 'inc-1',
+      userMessage: { id: 'u1' },
+      assistantMessage: { id: 'a1' },
+    });
+    const sent = await controller.sendIncidentChatMessage(user1, 'inc-1', {
+      message: 'Which span failed?',
+    });
+    expect(sent.assistantMessage.id).toBe('a1');
+    expect(mockIncidentChatService.sendMessage).toHaveBeenCalledWith(
+      'inc-1',
+      'user-1',
+      'Which span failed?',
+    );
+
+    mockPrisma.incident.findUnique.mockResolvedValueOnce({
+      id: 'inc-1',
+      project: { id: 'proj-1', ownerId: 'user-1' },
+    });
+    mockIncidentChatService.clearMessages.mockResolvedValueOnce({ deletedCount: 3 });
+    const cleared = await controller.clearIncidentChat(user1, 'inc-1');
+    expect(cleared).toEqual({ incidentId: 'inc-1', cleared: true, deletedCount: 3 });
+  });
+
+  it('protects TracesController.diagnoseTrace with JwtAuthGuard', () => {
+    const guards = Reflect.getMetadata(
+      GUARDS_METADATA,
+      TracesController.prototype.diagnoseTrace,
+    );
+    expect(guards).toContain(JwtAuthGuard);
   });
 });

@@ -19,6 +19,9 @@ import type {
   SlackIntegrationStatus,
   SlackWorkspaceChannel,
   ServiceMapResponse,
+  IncidentChatHistoryResponse,
+  SendIncidentChatMessageResponse,
+  ClearIncidentChatResponse,
 } from './types';
 
 const API_BASE_URL =
@@ -83,15 +86,19 @@ class ApiClient {
   /**
    * Moving-window service metrics (throughput, error rate, latency percentiles)
    */
-  async getServiceMetrics(minutes = 5): Promise<ServiceMetrics[]> {
+  async getServiceMetrics(minutes = 5, projectId?: string): Promise<ServiceMetrics[]> {
+    const params = new URLSearchParams({ minutes: String(minutes) });
+    if (projectId) params.set('projectId', projectId);
+    const qs = params.toString();
+
     try {
       return await this.request<ServiceMetrics[]>(
-        `/anomalies/metrics?minutes=${minutes}`,
+        `/anomalies/metrics?${qs}`,
       );
     } catch {
       // Fallback to legacy moving-window route if needed
       return this.request<ServiceMetrics[]>(
-        `/v1/metrics/moving-window?minutes=${minutes}`,
+        `/v1/metrics/moving-window?${qs}`,
       );
     }
   }
@@ -177,6 +184,43 @@ class ApiClient {
   }
 
   /**
+   * Fetches persisted AI investigator chat history for an incident
+   */
+  async getIncidentChat(incidentId: string): Promise<IncidentChatHistoryResponse> {
+    return this.request<IncidentChatHistoryResponse>(
+      `/v1/incidents/${encodeURIComponent(incidentId)}/chat`,
+    );
+  }
+
+  /**
+   * Sends a follow-up question to the incident AI investigator
+   */
+  async sendIncidentChatMessage(
+    incidentId: string,
+    message: string,
+  ): Promise<SendIncidentChatMessageResponse> {
+    return this.request<SendIncidentChatMessageResponse>(
+      `/v1/incidents/${encodeURIComponent(incidentId)}/chat`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ message }),
+      },
+    );
+  }
+
+  /**
+   * Clears all persisted AI investigator chat messages for an incident
+   */
+  async clearIncidentChat(incidentId: string): Promise<ClearIncidentChatResponse> {
+    return this.request<ClearIncidentChatResponse>(
+      `/v1/incidents/${encodeURIComponent(incidentId)}/chat`,
+      {
+        method: 'DELETE',
+      },
+    );
+  }
+
+  /**
    * Fetch reconstructed span tree and critical failure path
    */
   async getTraceTree(traceId: string): Promise<TraceTreeResponse> {
@@ -195,12 +239,13 @@ class ApiClient {
   /**
    * Trigger immediate anomaly evaluation against ClickHouse
    */
-  async triggerAnomalyCheck(): Promise<{
+  async triggerAnomalyCheck(projectId?: string): Promise<{
     evaluatedServices: number;
     anomaliesBreached: number;
     incidents: Incident[];
   }> {
-    return this.request('/v1/anomaly/check', {
+    const query = projectId ? `?projectId=${encodeURIComponent(projectId)}` : '';
+    return this.request(`/v1/anomaly/check${query}`, {
       method: 'POST',
     });
   }

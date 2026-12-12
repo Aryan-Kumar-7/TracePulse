@@ -138,9 +138,12 @@ export class RcaService {
 
     let traceId = traceIdOverride || incident.traceId;
 
-    // If no traceId on incident record, sample the most recent error trace from ClickHouse for this service
+    // If no traceId on incident record, sample the most recent error trace from ClickHouse for this service & project
     if (!traceId) {
-      traceId = await this.findRecentErrorTraceForService(incident.serviceName);
+      traceId = await this.findRecentErrorTraceForService(
+        incident.serviceName,
+        incident.projectId,
+      );
     }
 
     if (!traceId) {
@@ -474,12 +477,23 @@ Traffic volume or error rate spiked beyond safe operating bounds. ClickHouse rec
   }
 
   /**
-   * Queries ClickHouse for the most recent error trace belonging to a given service.
+   * Queries ClickHouse for the most recent error trace belonging to a given service (and optional project).
    */
   private async findRecentErrorTraceForService(
     serviceName: string,
+    projectId?: string,
   ): Promise<string | null> {
-    const query = `
+    const query = projectId
+      ? `
+      SELECT trace_id
+      FROM default.spans
+      WHERE service_name = {serviceName:String}
+        AND status_code = 'ERROR'
+        AND attributes['project.id'] = {projectId:String}
+      ORDER BY start_time DESC
+      LIMIT 1
+    `
+      : `
       SELECT trace_id
       FROM default.spans
       WHERE service_name = {serviceName:String} AND status_code = 'ERROR'
@@ -490,11 +504,15 @@ Traffic volume or error rate spiked beyond safe operating bounds. ClickHouse rec
     try {
       const res = await this.clickhouseService.getClient().query({
         query,
-        query_params: { serviceName },
+        query_params: projectId ? { serviceName, projectId } : { serviceName },
         format: 'JSONEachRow',
       });
       const rows = (await res.json()) as Array<{ trace_id: string }>;
-      return rows[0]?.trace_id || null;
+      if (rows[0]?.trace_id) return rows[0].trace_id;
+      if (projectId) {
+        return this.findRecentErrorTraceForService(serviceName);
+      }
+      return null;
     } catch (err: any) {
       this.logger.error(
         `Failed to find error trace for service ${serviceName}: ${err?.message || err}`,

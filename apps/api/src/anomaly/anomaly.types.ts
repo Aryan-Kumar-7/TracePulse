@@ -1,4 +1,5 @@
 export interface ServiceMetrics {
+  projectId?: string;
   serviceName: string;
   service_name?: string;
   totalSpans: number;

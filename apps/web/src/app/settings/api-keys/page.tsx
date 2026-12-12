@@ -109,7 +109,7 @@ function ApiKeysContent() {
   };
 
   const exampleKey =
-    newlyCreatedKey?.key || keys[0]?.prefix?.replace(/\.\.\.$/, '') || 'tp_live_YOUR_API_KEY';
+    newlyCreatedKey?.key || 'tp_live_YOUR_API_KEY';
 
   const snippets = {
     bash: `# Export OpenTelemetry Standard Environment Variables

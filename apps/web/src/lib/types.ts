@@ -12,6 +12,12 @@ import type {
   ServiceNodeType,
   ServiceHealthStatus,
   TopologyWindowMinutes,
+  IncidentChatRole,
+  IncidentChatProvider,
+  IncidentChatMessageItem,
+  IncidentChatHistoryResponse,
+  SendIncidentChatMessageResponse,
+  ClearIncidentChatResponse,
 } from '@tracepulse/shared';
 
 export type {
@@ -28,6 +34,12 @@ export type {
   ServiceNodeType,
   ServiceHealthStatus,
   TopologyWindowMinutes,
+  IncidentChatRole,
+  IncidentChatProvider,
+  IncidentChatMessageItem,
+  IncidentChatHistoryResponse,
+  SendIncidentChatMessageResponse,
+  ClearIncidentChatResponse,
 };
 
 export interface TraceTreeResponse {

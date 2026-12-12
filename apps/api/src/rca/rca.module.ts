@@ -7,6 +7,7 @@ import { NotificationsModule } from '../notifications/notifications.module';
 import { SpanTreeService } from './span-tree.service';
 import { AiDiagnosisService } from './ai-diagnosis.service';
 import { RcaService } from './rca.service';
+import { IncidentChatService } from './incident-chat.service';
 import { IncidentsController } from './incidents.controller';
 import { TracesController } from './traces.controller';
 
@@ -19,7 +20,7 @@ import { TracesController } from './traces.controller';
     NotificationsModule,
   ],
   controllers: [IncidentsController, TracesController],
-  providers: [SpanTreeService, AiDiagnosisService, RcaService],
-  exports: [SpanTreeService, AiDiagnosisService, RcaService],
+  providers: [SpanTreeService, AiDiagnosisService, RcaService, IncidentChatService],
+  exports: [SpanTreeService, AiDiagnosisService, RcaService, IncidentChatService],
 })
 export class RcaModule {}

@@ -1,6 +1,7 @@
 import {
   Body,
   Controller,
+  Delete,
   Get,
   Patch,
   Post,
@@ -12,9 +13,14 @@ import {
   HttpStatus,
   UseGuards,
 } from '@nestjs/common';
-import { IsEnum } from 'class-validator';
+import { Transform } from 'class-transformer';
+import { IsEnum, IsNotEmpty, IsString, MaxLength } from 'class-validator';
 import { PrismaService } from '../prisma/prisma.service';
 import { RcaService } from './rca.service';
+import {
+  IncidentChatService,
+  MAX_CHAT_MESSAGE_LENGTH,
+} from './incident-chat.service';
 import { IncidentStatus } from '@prisma/client';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
@@ -24,12 +30,23 @@ class UpdateIncidentStatusDto {
   status!: IncidentStatus;
 }
 
+class SendChatMessageDto {
+  @IsString()
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
+  @IsNotEmpty({ message: 'Message cannot be empty.' })
+  @MaxLength(MAX_CHAT_MESSAGE_LENGTH, {
+    message: `Message cannot exceed ${MAX_CHAT_MESSAGE_LENGTH} characters.`,
+  })
+  message!: string;
+}
+
 @Controller(['incidents', 'v1/incidents'])
 @UseGuards(JwtAuthGuard)
 export class IncidentsController {
   constructor(
     private readonly prisma: PrismaService,
     private readonly rcaService: RcaService,
+    private readonly incidentChatService: IncidentChatService,
   ) {}
 
   /**
@@ -167,5 +184,52 @@ export class IncidentsController {
   ) {
     await this.verifyIncidentOwnership(id, user.id);
     return this.rcaService.updateIncidentStatus(id, dto.status);
+  }
+
+  /**
+   * Fetches persisted AI investigator chat history for an incident.
+   */
+  @Get(':id/chat')
+  async getIncidentChat(
+    @CurrentUser() user: any,
+    @Param('id') id: string,
+  ) {
+    await this.verifyIncidentOwnership(id, user.id);
+    const messages = await this.incidentChatService.getMessages(id);
+    return {
+      incidentId: id,
+      messages,
+    };
+  }
+
+  /**
+   * Submits a follow-up question to the grounded AI investigator and persists both turns.
+   */
+  @Post(':id/chat')
+  @HttpCode(HttpStatus.OK)
+  async sendIncidentChatMessage(
+    @CurrentUser() user: any,
+    @Param('id') id: string,
+    @Body() dto: SendChatMessageDto,
+  ) {
+    await this.verifyIncidentOwnership(id, user.id);
+    return this.incidentChatService.sendMessage(id, user.id, dto.message);
+  }
+
+  /**
+   * Clears the persisted AI investigator chat thread for an incident.
+   */
+  @Delete(':id/chat')
+  async clearIncidentChat(
+    @CurrentUser() user: any,
+    @Param('id') id: string,
+  ) {
+    await this.verifyIncidentOwnership(id, user.id);
+    const { deletedCount } = await this.incidentChatService.clearMessages(id);
+    return {
+      incidentId: id,
+      cleared: true,
+      deletedCount,
+    };
   }
 }

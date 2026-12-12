@@ -1,29 +1,30 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   ArrowUpRight,
   Bell,
   Bot,
-  Calendar,
   CheckCircle2,
-  Clock,
   ExternalLink,
+  FileText,
   GitCommit,
   Github,
   Layers,
-  RefreshCw,
+  MessageSquare,
   RotateCcw,
   Sparkles,
 } from 'lucide-react';
 import type { Incident } from '@/lib/types';
 import { api } from '@/lib/api';
-import { formatDateTime, formatMs, formatPercent, timeAgo } from '@/lib/utils';
+import { useAuth } from '@/lib/auth-context';
+import { cn, formatMs, formatPercent, timeAgo } from '@/lib/utils';
 import { Modal } from '@/components/ui/Modal';
 import { Button } from '@/components/ui/Button';
 import { SeverityBadge, IncidentStatusBadge } from '@/components/ui/Badge';
 import { MarkdownPostMortem } from './MarkdownPostMortem';
+import { IncidentAiChat } from './IncidentAiChat';
 
 export interface IncidentDetailModalProps {
   incident: Incident | null;
@@ -40,10 +41,19 @@ export function IncidentDetailModal({
   onViewTrace,
   onIncidentUpdated,
 }: IncidentDetailModalProps) {
+  const { isAuthenticated } = useAuth();
+  const [activeTab, setActiveTab] = useState<'report' | 'chat'>('report');
+  const [chatMessageCount, setChatMessageCount] = useState<number | null>(null);
   const [isDiagnosing, setIsDiagnosing] = useState(false);
   const [isCreatingIssue, setIsCreatingIssue] = useState(false);
   const [isUpdatingStatus, setIsUpdatingStatus] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    setActiveTab('report');
+    setChatMessageCount(null);
+    setErrorMsg(null);
+  }, [incident?.id, isOpen]);
 
   if (!incident) return null;
 
@@ -141,7 +151,7 @@ export function IncidentDetailModal({
             <div className="text-[10px] uppercase font-semibold text-muted-foreground">
               P99 Tail Latency
             </div>
-            <div className="text-base font-bold text-amber-400 mt-0.5 tabular-nums">
+            <div className="text-base font-bold text-amber-600 dark:text-amber-400 mt-0.5 tabular-nums">
               {formatMs(incident.p99LatencyMs)}
             </div>
           </div>
@@ -167,21 +177,21 @@ export function IncidentDetailModal({
         {incident.suspectCommitSha && (
           <div className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-xl bg-purple-500/10 border border-purple-500/20 text-xs">
             <div className="flex items-center gap-2.5">
-              <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-purple-500/20 text-purple-400 shrink-0">
+              <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-purple-500/20 text-purple-600 dark:text-purple-400 shrink-0">
                 <GitCommit className="h-4 w-4" />
               </div>
               <div>
-                <span className="font-semibold text-purple-300">Correlated Suspect Commit:</span>{' '}
+                <span className="font-semibold text-purple-700 dark:text-purple-300">Correlated Suspect Commit:</span>{' '}
                 <span className="text-foreground font-mono text-[11px] font-bold">
                   {incident.suspectCommitSha.slice(0, 7)}
                 </span>
                 {incident.suspectCommitMessage && (
                   <span className="text-muted-foreground ml-1.5">
-                    "{incident.suspectCommitMessage}"
+                    &quot;{incident.suspectCommitMessage}&quot;
                   </span>
                 )}
                 {incident.suspectCommitAuthor && (
-                  <span className="text-purple-400 ml-1.5 font-medium">
+                  <span className="text-purple-600 dark:text-purple-400 ml-1.5 font-medium">
                     by {incident.suspectCommitAuthor}
                   </span>
                 )}
@@ -192,7 +202,7 @@ export function IncidentDetailModal({
                 href={incident.suspectCommitUrl}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 text-[11px] font-semibold text-purple-300 hover:text-purple-200 transition-colors shrink-0"
+                className="inline-flex items-center gap-1 text-[11px] font-semibold text-purple-700 dark:text-purple-300 hover:underline transition-colors shrink-0"
               >
                 <span>View Commit</span>
                 <ArrowUpRight className="h-3 w-3" />
@@ -254,24 +264,26 @@ export function IncidentDetailModal({
               onClick={handleToggleResolve}
               leftIcon={
                 incident.status === 'RESOLVED' ? (
-                  <RotateCcw className="h-3.5 w-3.5 text-amber-400" />
+                  <RotateCcw className="h-3.5 w-3.5 text-amber-600 dark:text-amber-400" />
                 ) : (
-                  <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
+                  <CheckCircle2 className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
                 )
               }
             >
               {incident.status === 'RESOLVED' ? 'Reopen' : 'Resolve'}
             </Button>
 
-            <Button
-              variant="primary"
-              size="sm"
-              isLoading={isDiagnosing}
-              onClick={handleReDiagnose}
-              leftIcon={<Sparkles className="h-3.5 w-3.5 text-amber-300" />}
-            >
-              {isDiagnosing ? 'Re-Synthesizing...' : 'Re-Diagnose with AI'}
-            </Button>
+            {isAuthenticated && (
+              <Button
+                variant="primary"
+                size="sm"
+                isLoading={isDiagnosing}
+                onClick={handleReDiagnose}
+                leftIcon={<Sparkles className="h-3.5 w-3.5 text-amber-300" />}
+              >
+                {isDiagnosing ? 'Re-Synthesizing...' : 'Re-Diagnose with AI'}
+              </Button>
+            )}
           </div>
         </div>
 
@@ -281,12 +293,12 @@ export function IncidentDetailModal({
           <div className="flex flex-wrap items-center gap-3 px-3 py-2 rounded-lg bg-secondary/40 border border-border/70 text-[11px]">
             <Bell className="h-3.5 w-3.5 text-primary shrink-0" />
             {incident.alertDispatchedAt && (
-              <span className="text-emerald-400 font-medium">
+              <span className="text-emerald-700 dark:text-emerald-400 font-medium">
                 Alert dispatched {timeAgo(incident.alertDispatchedAt)}
               </span>
             )}
             {incident.resolvedAlertDispatchedAt && (
-              <span className="text-emerald-400 font-medium">
+              <span className="text-emerald-700 dark:text-emerald-400 font-medium">
                 • Resolution alert sent {timeAgo(incident.resolvedAlertDispatchedAt)}
               </span>
             )}
@@ -304,9 +316,54 @@ export function IncidentDetailModal({
           </div>
         )}
 
-        {/* AI Markdown Report Content */}
+        {/* View Switcher: Post-Mortem Report vs AI Investigator Chat */}
+        <div className="flex items-center gap-1 p-1 rounded-xl bg-secondary/60 border border-border w-fit">
+          <button
+            type="button"
+            onClick={() => setActiveTab('report')}
+            className={cn(
+              'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all',
+              activeTab === 'report'
+                ? 'bg-card text-foreground shadow-sm border border-border/80'
+                : 'text-muted-foreground hover:text-foreground',
+            )}
+          >
+            <FileText className="h-3.5 w-3.5 text-primary" />
+            <span>Post-Mortem Report</span>
+          </button>
+
+          {isAuthenticated && (
+            <button
+              type="button"
+              onClick={() => setActiveTab('chat')}
+              className={cn(
+                'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all',
+                activeTab === 'chat'
+                  ? 'bg-card text-foreground shadow-sm border border-border/80'
+                  : 'text-muted-foreground hover:text-foreground',
+              )}
+            >
+              <MessageSquare className="h-3.5 w-3.5 text-telemetry-purple" />
+              <span>AI Investigator Chat</span>
+              {chatMessageCount !== null && chatMessageCount > 0 && (
+                <span className="ml-0.5 px-1.5 py-0.5 rounded-full text-[10px] font-mono bg-telemetry-purple/15 text-telemetry-purple">
+                  {chatMessageCount}
+                </span>
+              )}
+            </button>
+          )}
+        </div>
+
+        {/* Tab Content */}
         <div className="rounded-xl border border-border bg-background/60 p-5 min-h-[300px]">
-          <MarkdownPostMortem content={incident.rootCauseMarkdown || ''} />
+          {activeTab === 'chat' && isAuthenticated ? (
+            <IncidentAiChat
+              incident={incident}
+              onMessageCountChange={setChatMessageCount}
+            />
+          ) : (
+            <MarkdownPostMortem content={incident.rootCauseMarkdown || ''} />
+          )}
         </div>
       </div>
     </Modal>

@@ -23,6 +23,7 @@ describe('AnomalyDetectorService', () => {
           slug: 'core',
           ownerId: 'user-1',
         }),
+        findMany: vi.fn().mockResolvedValue([{ id: 'proj-1' }, { id: 'proj-2' }]),
       },
       alertRule: {
         findMany: vi.fn().mockResolvedValue([]),
@@ -136,6 +137,61 @@ describe('AnomalyDetectorService', () => {
       mockNotificationEngine.dispatchIncidentResolvedAlert,
     ).toHaveBeenCalledWith(
       expect.objectContaining({ id: 'inc-open', status: 'RESOLVED' }),
+    );
+  });
+
+  it('routes anomalies from multiple projects to their own respective projectIds', async () => {
+    vi.spyOn(service, 'queryMovingWindowMetrics').mockResolvedValue([
+      {
+        projectId: 'proj-2',
+        serviceName: 'checkout-api',
+        totalSpans: 20,
+        errorSpans: 10,
+        errorRate: 50,
+        p50LatencyMs: 100,
+        p95LatencyMs: 600,
+        p99LatencyMs: 2500,
+        sampleTraceId: 'trace-proj-2',
+      },
+      {
+        serviceName: 'legacy-worker',
+        totalSpans: 20,
+        errorSpans: 8,
+        errorRate: 40,
+        p50LatencyMs: 80,
+        p95LatencyMs: 300,
+        p99LatencyMs: 700,
+        sampleTraceId: 'trace-legacy',
+      },
+    ]);
+
+    mockPrisma.incident.create.mockImplementation(async ({ data }: any) => ({
+      id: `inc-${data.projectId}-${data.serviceName}`,
+      ...data,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+    }));
+
+    const result = await service.runCheck();
+
+    expect(result.anomaliesBreached).toBe(2);
+    expect(mockPrisma.incident.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          projectId: 'proj-2',
+          serviceName: 'checkout-api',
+          traceId: 'trace-proj-2',
+        }),
+      }),
+    );
+    expect(mockPrisma.incident.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({
+          projectId: 'proj-1',
+          serviceName: 'legacy-worker',
+          traceId: 'trace-legacy',
+        }),
+      }),
     );
   });
 });

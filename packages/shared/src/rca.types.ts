@@ -81,3 +81,35 @@ export interface GithubIssueInfo {
   createdAt: string;
 }
 
+export type IncidentChatRole = 'USER' | 'ASSISTANT';
+
+export type IncidentChatProvider = 'gemini' | 'heuristic_fallback';
+
+export interface IncidentChatMessageItem {
+  id: string;
+  incidentId: string;
+  userId: string;
+  role: IncidentChatRole;
+  content: string;
+  provider: IncidentChatProvider | string | null;
+  createdAt: string;
+}
+
+export interface IncidentChatHistoryResponse {
+  incidentId: string;
+  messages: IncidentChatMessageItem[];
+}
+
+export interface SendIncidentChatMessageResponse {
+  incidentId: string;
+  userMessage: IncidentChatMessageItem;
+  assistantMessage: IncidentChatMessageItem;
+}
+
+export interface ClearIncidentChatResponse {
+  incidentId: string;
+  cleared: boolean;
+  deletedCount: number;
+}
+
+

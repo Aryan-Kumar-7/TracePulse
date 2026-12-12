@@ -36,6 +36,11 @@ enum AlertSeverity {
   P3
 }
 
+enum IncidentChatRole {
+  USER
+  ASSISTANT
+}
+
 model User {
   id           String    @id @default(uuid())
   email        String    @unique
@@ -43,9 +48,10 @@ model User {
   passwordHash String?   @map("password_hash")
   githubId     String?   @unique @map("github_id")
   avatarUrl    String?   @map("avatar_url")
-  role         Role      @default(MEMBER)
-  projects     Project[] @relation("ProjectOwner")
-  createdAt    DateTime  @default(now()) @map("created_at")
+  role                 Role                  @default(MEMBER)
+  projects             Project[]             @relation("ProjectOwner")
+  incidentChatMessages IncidentChatMessage[]
+  createdAt            DateTime              @default(now()) @map("created_at")
   updatedAt    DateTime  @updatedAt @map("updated_at")
 
   @@map("users")
@@ -138,6 +144,7 @@ model Incident {
   createdAt           DateTime       @default(now()) @map("created_at")
   updatedAt           DateTime       @updatedAt @map("updated_at")
   inAppNotifications  InAppNotification[]
+  chatMessages        IncidentChatMessage[]
 
   // GitHub Integration (v2.0)
   suspectCommitSha     String?   @map("suspect_commit_sha")
@@ -208,4 +215,19 @@ model InAppNotification {
 
   @@index([projectId, isRead, createdAt])
   @@map("in_app_notifications")
+}
+
+model IncidentChatMessage {
+  id         String           @id @default(uuid())
+  incidentId String           @map("incident_id")
+  incident   Incident         @relation(fields: [incidentId], references: [id], onDelete: Cascade)
+  userId     String           @map("user_id")
+  user       User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role       IncidentChatRole
+  content    String
+  provider   String?
+  createdAt  DateTime         @default(now()) @map("created_at")
+
+  @@index([incidentId, createdAt])
+  @@map("incident_chat_messages")
 }

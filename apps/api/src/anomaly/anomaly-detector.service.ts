@@ -18,6 +18,7 @@ import { RcaService } from '../rca/rca.service';
 import { NotificationEngineService } from '../notifications/notification-engine.service';
 
 export interface ClickHouseMetricsRow {
+  project_id?: string;
   service_name: string;
   total_spans: string | number;
   error_spans: string | number;
@@ -97,11 +98,21 @@ export class AnomalyDetectorService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * Queries ClickHouse for moving-window metrics over the last 5 minutes.
+   * Queries ClickHouse for moving-window metrics over the last N minutes.
+   * Groups by (project_id, service_name) using `attributes['project.id']`.
    */
-  async queryMovingWindowMetrics(windowMinutes = 5): Promise<ServiceMetrics[]> {
+  async queryMovingWindowMetrics(
+    windowMinutes = 5,
+    projectId?: string,
+  ): Promise<ServiceMetrics[]> {
+    const safeMinutes = Math.min(Math.max(Math.floor(windowMinutes) || 5, 1), 1440);
+    const projectFilterSql = projectId
+      ? `AND attributes['project.id'] = {projectId:String}`
+      : '';
+
     const query = `
       SELECT
+        attributes['project.id'] AS project_id,
         service_name,
         count() AS total_spans,
         countIf(status_code = 'ERROR') AS error_spans,
@@ -112,8 +123,9 @@ export class AnomalyDetectorService implements OnModuleInit, OnModuleDestroy {
         anyIf(trace_id, status_code = 'ERROR') AS sample_error_trace_id,
         any(trace_id) AS sample_trace_id
       FROM default.spans
-      WHERE start_time >= now() - INTERVAL ${windowMinutes} MINUTE
-      GROUP BY service_name
+      WHERE start_time >= now() - INTERVAL ${safeMinutes} MINUTE
+        ${projectFilterSql}
+      GROUP BY project_id, service_name
       HAVING total_spans >= 1
       ORDER BY error_rate DESC, p99_latency_ms DESC
     `;
@@ -121,6 +133,7 @@ export class AnomalyDetectorService implements OnModuleInit, OnModuleDestroy {
     try {
       const res = await this.clickhouseService.getClient().query({
         query,
+        ...(projectId ? { query_params: { projectId } } : {}),
         format: 'JSONEachRow',
       });
       const rows = (await res.json()) as ClickHouseMetricsRow[];
@@ -138,9 +151,11 @@ export class AnomalyDetectorService implements OnModuleInit, OnModuleDestroy {
         const p50LatencyMs = Number(r.p50_latency_ms) || 0;
         const p95LatencyMs = Number(r.p95_latency_ms) || 0;
         const p99LatencyMs = Number(r.p99_latency_ms) || 0;
-        const throughput = Math.round((totalSpans / windowMinutes) * 10) / 10;
+        const throughput = Math.round((totalSpans / safeMinutes) * 10) / 10;
+        const resolvedProjectId = r.project_id ? String(r.project_id).trim() : undefined;
 
         return {
+          ...(resolvedProjectId ? { projectId: resolvedProjectId } : {}),
           serviceName: r.service_name,
           service_name: r.service_name,
           totalSpans,
@@ -171,9 +186,9 @@ export class AnomalyDetectorService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * Executes anomaly evaluation across monitored services and persists open Incidents to PostgreSQL.
+   * Executes anomaly evaluation across monitored services per project and persists open Incidents to PostgreSQL.
    */
-  async runCheck(): Promise<{
+  async runCheck(targetProjectId?: string): Promise<{
     evaluatedServices: number;
     anomaliesBreached: number;
     incidents: Incident[];
@@ -186,61 +201,106 @@ export class AnomalyDetectorService implements OnModuleInit, OnModuleDestroy {
     const incidents: Incident[] = [];
 
     try {
-      const project = await this.getOrCreateDefaultProject();
-      const serviceMetricsList = await this.queryMovingWindowMetrics(5);
+      const serviceMetricsList = await this.queryMovingWindowMetrics(5, targetProjectId);
 
       if (serviceMetricsList.length === 0) {
         return { evaluatedServices: 0, anomaliesBreached: 0, incidents: [] };
       }
 
-      // Check for any service-specific alert rules in PostgreSQL
-      const alertRules = await this.prisma.alertRule.findMany({
-        where: {
-          projectId: project.id,
-          status: 'ACTIVE',
-        },
-      });
+      // Resolve valid project IDs referenced by spans
+      const taggedProjectIds = Array.from(
+        new Set(
+          serviceMetricsList
+            .map((m) => m.projectId)
+            .filter((id): id is string => Boolean(id && id.trim().length > 0)),
+        ),
+      );
 
-      let anomaliesBreachedCount = 0;
-      const breachedServices = new Set<string>();
-      const healthyServices: string[] = [];
-
-      for (const metrics of serviceMetricsList) {
-        // Resolve custom alert rules if configured for this service
-        const customThresholds: Partial<AnomalyThresholds> = {};
-        for (const rule of alertRules) {
-          if (rule.serviceName === metrics.serviceName) {
-            if (rule.metric === 'ERROR_RATE') {
-              customThresholds.errorRateThresholdPercent = rule.threshold;
-            } else if (rule.metric === 'P99_LATENCY') {
-              customThresholds.p99LatencyThresholdMs = rule.threshold;
-            } else if (rule.metric === 'P95_LATENCY') {
-              customThresholds.p95LatencyThresholdMs = rule.threshold;
-            }
-          }
+      const validProjectIds = new Set<string>();
+      if (taggedProjectIds.length > 0 && typeof this.prisma.project.findMany === 'function') {
+        const foundProjects = await this.prisma.project.findMany({
+          where: { id: { in: taggedProjectIds } },
+          select: { id: true },
+        });
+        for (const p of foundProjects) {
+          validProjectIds.add(p.id);
         }
-
-        const evaluation = evaluateServiceAnomaly(metrics, customThresholds);
-
-        if (evaluation.isBreached) {
-          anomaliesBreachedCount++;
-          breachedServices.add(metrics.serviceName);
-          const incident = await this.handleBreachedAnomaly(project.id, evaluation);
-          if (incident) {
-            incidents.push(incident);
-          }
-        } else {
-          healthyServices.push(metrics.serviceName);
+      } else {
+        for (const id of taggedProjectIds) {
+          validProjectIds.add(id);
         }
       }
 
-      if (healthyServices.length > 0) {
-        await this.resolveRecoveredIncidents(project.id, healthyServices);
+      let defaultProjectId: string | null = null;
+      const getFallbackProjectId = async () => {
+        if (targetProjectId) return targetProjectId;
+        if (!defaultProjectId) {
+          const def = await this.getOrCreateDefaultProject();
+          defaultProjectId = def.id;
+        }
+        return defaultProjectId;
+      };
+
+      // Group metrics by resolved projectId
+      const metricsByProject = new Map<string, ServiceMetrics[]>();
+      for (const metrics of serviceMetricsList) {
+        const resolvedId =
+          metrics.projectId && validProjectIds.has(metrics.projectId)
+            ? metrics.projectId
+            : await getFallbackProjectId();
+        const group = metricsByProject.get(resolvedId) || [];
+        group.push(metrics);
+        metricsByProject.set(resolvedId, group);
+      }
+
+      let anomaliesBreachedCount = 0;
+
+      for (const [projectId, projectMetrics] of metricsByProject.entries()) {
+        // Check for any service-specific alert rules in PostgreSQL for this project
+        const alertRules = await this.prisma.alertRule.findMany({
+          where: {
+            projectId,
+            status: 'ACTIVE',
+          },
+        });
+
+        const healthyServices: string[] = [];
+
+        for (const metrics of projectMetrics) {
+          const customThresholds: Partial<AnomalyThresholds> = {};
+          for (const rule of alertRules) {
+            if (rule.serviceName === metrics.serviceName) {
+              if (rule.metric === 'ERROR_RATE') {
+                customThresholds.errorRateThresholdPercent = rule.threshold;
+              } else if (rule.metric === 'P99_LATENCY') {
+                customThresholds.p99LatencyThresholdMs = rule.threshold;
+              } else if (rule.metric === 'P95_LATENCY') {
+                customThresholds.p95LatencyThresholdMs = rule.threshold;
+              }
+            }
+          }
+
+          const evaluation = evaluateServiceAnomaly(metrics, customThresholds);
+
+          if (evaluation.isBreached) {
+            anomaliesBreachedCount++;
+            const incident = await this.handleBreachedAnomaly(projectId, evaluation);
+            if (incident) {
+              incidents.push(incident);
+            }
+          } else {
+            healthyServices.push(metrics.serviceName);
+          }
+        }
+
+        if (healthyServices.length > 0) {
+          await this.resolveRecoveredIncidents(projectId, healthyServices);
+        }
       }
 
       if (anomaliesBreachedCount > 0) {
         this.logger.warn(
-          `Evaluated ${serviceMetricsList.length} services: ${anomaliesBreachedCount} anomaly breach(es) detected.`,
+          `Evaluated ${serviceMetricsList.length} services across ${metricsByProject.size} project(s): ${anomaliesBreachedCount} anomaly breach(es) detected.`,
         );
       }
 

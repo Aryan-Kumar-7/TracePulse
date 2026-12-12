@@ -1,6 +1,7 @@
-import { Controller, Get, Param, Query } from '@nestjs/common';
+import { Controller, Get, Param, Query, UseGuards } from '@nestjs/common';
 import { SpanTreeService } from './span-tree.service';
 import { RcaService } from './rca.service';
+import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 
 @Controller(['traces', 'v1/traces-view'])
 export class TracesController {
@@ -41,9 +42,10 @@ export class TracesController {
   }
 
   /**
-   * Directly runs AI diagnosis on any trace.
+   * Directly runs AI diagnosis on any trace (authenticated users only).
    */
   @Get(':traceId/diagnose')
+  @UseGuards(JwtAuthGuard)
   async diagnoseTrace(
     @Param('traceId') traceId: string,
     @Query('serviceName') serviceName?: string,

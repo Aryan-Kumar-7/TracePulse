@@ -9,8 +9,8 @@ export class AnomalyController {
    * Triggers an immediate moving-window anomaly check against ClickHouse.
    */
   @Post(['anomaly/check', 'check'])
-  async triggerAnomalyCheck() {
-    return this.anomalyService.runCheck();
+  async triggerAnomalyCheck(@Query('projectId') projectId?: string) {
+    return this.anomalyService.runCheck(projectId);
   }
 
   /**
@@ -18,8 +18,11 @@ export class AnomalyController {
    * Matches both GET /v1/metrics/moving-window and GET /anomalies/metrics.
    */
   @Get(['metrics/moving-window', 'metrics'])
-  async getMovingWindowMetrics(@Query('minutes') minutes?: string) {
+  async getMovingWindowMetrics(
+    @Query('minutes') minutes?: string,
+    @Query('projectId') projectId?: string,
+  ) {
     const windowMinutes = minutes ? parseInt(minutes, 10) : 5;
-    return this.anomalyService.queryMovingWindowMetrics(windowMinutes);
+    return this.anomalyService.queryMovingWindowMetrics(windowMinutes, projectId);
   }
 }
