@@ -5,6 +5,13 @@ import type {
   DiagnosisResult,
   SuspectCommitInfo,
   GithubIssueInfo,
+  ServiceMapNode,
+  ServiceMapEdge,
+  ServiceMapSummary,
+  ServiceMapResponse,
+  ServiceNodeType,
+  ServiceHealthStatus,
+  TopologyWindowMinutes,
 } from '@tracepulse/shared';
 
 export type {
@@ -14,6 +21,13 @@ export type {
   DiagnosisResult,
   SuspectCommitInfo,
   GithubIssueInfo,
+  ServiceMapNode,
+  ServiceMapEdge,
+  ServiceMapSummary,
+  ServiceMapResponse,
+  ServiceNodeType,
+  ServiceHealthStatus,
+  TopologyWindowMinutes,
 };
 
 export interface TraceTreeResponse {

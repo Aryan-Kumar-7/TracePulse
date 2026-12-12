@@ -46,6 +46,7 @@ export function IncidentList({
 }: IncidentListProps) {
   const searchParams = useSearchParams();
   const urlIncidentId = searchParams?.get('id') || searchParams?.get('incidentId');
+  const urlServiceName = searchParams?.get('serviceName') || '';
 
   // Select first incident by default or from URL
   const [selectedIncidentId, setSelectedIncidentId] = useState<string | null>(
@@ -60,7 +61,13 @@ export function IncidentList({
     }
   }, [urlIncidentId, incidents]);
   const [statusFilter, setStatusFilter] = useState<string>('ALL');
-  const [searchQuery, setSearchQuery] = useState('');
+  const [searchQuery, setSearchQuery] = useState(urlServiceName);
+
+  useEffect(() => {
+    if (urlServiceName) {
+      setSearchQuery(urlServiceName);
+    }
+  }, [urlServiceName]);
   const [isScanning, setIsScanning] = useState(false);
   const [isDiagnosing, setIsDiagnosing] = useState(false);
   const [isCreatingIssue, setIsCreatingIssue] = useState(false);

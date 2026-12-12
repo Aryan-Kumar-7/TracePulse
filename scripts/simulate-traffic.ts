@@ -17,6 +17,11 @@ const endpoint =
   endpointArgIndex !== -1
     ? args[endpointArgIndex + 1]
     : 'http://localhost:4000/v1/traces';
+const keyArgIndex = args.indexOf('--key');
+const apiKey =
+  keyArgIndex !== -1
+    ? args[keyArgIndex + 1]
+    : process.env.TRACEPULSE_API_KEY;
 
 function randomHex(bytes: number): string {
   return crypto.randomBytes(bytes).toString('hex');
@@ -249,7 +254,10 @@ async function sendTraceBatch(request: ExportTraceServiceRequest): Promise<boole
   try {
     const res = await fetch(endpoint, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        ...(apiKey ? { 'x-tracepulse-key': apiKey } : {}),
+      },
       body: JSON.stringify(request),
     });
     return res.ok;

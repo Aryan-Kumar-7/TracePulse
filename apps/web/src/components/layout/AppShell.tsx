@@ -19,6 +19,7 @@ import {
   LogOut,
   Menu,
   Moon,
+  Network,
   Plus,
   Radio,
   RefreshCw,
@@ -152,6 +153,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const navItems = [
     { label: 'System Overview', href: '/', icon: Activity },
+    { label: 'Service Map', href: '/service-map', icon: Network },
     { label: 'Incident Center', href: '/incidents', icon: ShieldAlert },
     { label: 'Trace Explorer', href: '/traces', icon: Layers },
   ];

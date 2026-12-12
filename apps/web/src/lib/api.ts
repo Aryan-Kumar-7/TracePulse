@@ -18,6 +18,7 @@ import type {
   InAppNotificationsResponse,
   SlackIntegrationStatus,
   SlackWorkspaceChannel,
+  ServiceMapResponse,
 } from './types';
 
 const API_BASE_URL =
@@ -93,6 +94,26 @@ class ApiClient {
         `/v1/metrics/moving-window?minutes=${minutes}`,
       );
     }
+  }
+
+  /**
+   * Interactive service dependency topology graph and edge metrics
+   */
+  async getTopology(params?: {
+    minutes?: number;
+    projectId?: string;
+    includeExternal?: boolean;
+  }): Promise<ServiceMapResponse> {
+    const searchParams = new URLSearchParams();
+    if (params?.minutes) searchParams.set('minutes', String(params.minutes));
+    if (params?.projectId) searchParams.set('projectId', params.projectId);
+    if (params?.includeExternal !== undefined) {
+      searchParams.set('includeExternal', String(params.includeExternal));
+    }
+    const query = searchParams.toString();
+    return this.request<ServiceMapResponse>(
+      `/v1/topology${query ? `?${query}` : ''}`,
+    );
   }
 
   /**

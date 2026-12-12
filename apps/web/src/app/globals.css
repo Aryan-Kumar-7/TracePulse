@@ -136,3 +136,69 @@ code, kbd, pre, samp, .font-mono {
 ::-webkit-scrollbar-thumb:hover {
   background: hsl(var(--muted-foreground) / 0.5);
 }
+
+/* Service Dependency Map (React Flow) theme integration & animated traffic edges */
+@keyframes tracepulse-edge-flow {
+  from {
+    stroke-dashoffset: 24;
+  }
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+
+.tracepulse-edge-animated {
+  animation: tracepulse-edge-flow var(--flow-duration, 1.2s) linear infinite;
+}
+
+.react-flow {
+  background-color: transparent !important;
+  --xy-background-color: transparent !important;
+  --xy-background-color-default: transparent !important;
+}
+
+.react-flow__node {
+  background: transparent !important;
+  border: none !important;
+  padding: 0 !important;
+  box-shadow: none !important;
+}
+
+.react-flow__controls {
+  background: hsl(var(--card) / 0.92) !important;
+  backdrop-filter: blur(10px);
+  border: 1px solid hsl(var(--border)) !important;
+  border-radius: 0.75rem !important;
+  overflow: hidden;
+  box-shadow: 0 8px 24px -4px rgba(0, 0, 0, 0.16) !important;
+}
+
+.react-flow__controls-button {
+  background: transparent !important;
+  border-bottom: 1px solid hsl(var(--border) / 0.7) !important;
+  color: hsl(var(--foreground)) !important;
+  fill: hsl(var(--foreground)) !important;
+  width: 30px !important;
+  height: 30px !important;
+}
+
+.react-flow__controls-button:hover {
+  background: hsl(var(--accent)) !important;
+}
+
+.react-flow__controls-button:last-child {
+  border-bottom: none !important;
+}
+
+.react-flow__minimap {
+  background: hsl(var(--card) / 0.9) !important;
+  backdrop-filter: blur(10px);
+  border: 1px solid hsl(var(--border)) !important;
+  border-radius: 0.75rem !important;
+  overflow: hidden;
+  box-shadow: 0 8px 24px -4px rgba(0, 0, 0, 0.14) !important;
+}
+
+.react-flow__attribution {
+  display: none !important;
+}

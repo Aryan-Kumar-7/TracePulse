@@ -11,6 +11,7 @@ import {
   Database,
   History,
   Layers,
+  Network,
   Play,
   RefreshCw,
   Search,
@@ -80,6 +81,17 @@ export function CommandPalette({
       icon: Activity,
       onSelect: () => {
         router.push('/');
+        onClose();
+      },
+    },
+    {
+      id: 'nav-service-map',
+      category: 'Navigation',
+      label: 'Service Dependency Map',
+      shortcut: 'G M',
+      icon: Network,
+      onSelect: () => {
+        router.push('/service-map');
         onClose();
       },
     },

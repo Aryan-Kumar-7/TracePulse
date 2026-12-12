@@ -15,6 +15,7 @@ import { ProjectsModule } from './projects/projects.module';
 import { UsersModule } from './users/users.module';
 import { NotificationsModule } from './notifications/notifications.module';
 import { SlackModule } from './slack/slack.module';
+import { TopologyModule } from './topology/topology.module';
 
 @Module({
   imports: [
@@ -37,6 +38,7 @@ import { SlackModule } from './slack/slack.module';
     GithubModule,
     NotificationsModule,
     SlackModule,
+    TopologyModule,
   ],
 })
 export class AppModule {}
