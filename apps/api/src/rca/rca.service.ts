@@ -11,7 +11,7 @@ import { GithubService } from '../github/github.service';
 import { GithubAppService } from '../github/github-app.service';
 import { GithubTargetContext } from '../github/github.types';
 import { NotificationEngineService } from '../notifications/notification-engine.service';
-import { Incident, IncidentStatus } from '@prisma/client';
+import { Incident, IncidentStatus, Deployment } from '@prisma/client';
 import { DiagnosisResult, SpanTree, CriticalFailurePath } from '@tracepulse/shared';
 
 export interface StandaloneTraceDiagnosis {
@@ -74,6 +74,76 @@ export class RcaService {
   }
 
   /**
+   * Finds the most likely suspect deployment within the 60-minute window prior to an incident.
+   * Prefers matching serviceName and production environment, then most recent deployedAt.
+   */
+  async findSuspectDeployment(
+    projectId: string,
+    incidentCreatedAt: Date,
+    serviceName: string,
+  ): Promise<{ deployment: Deployment; lagMinutes: number } | null> {
+    if (!this.prisma.deployment?.findMany) {
+      return null;
+    }
+
+    const windowStart = new Date(incidentCreatedAt.getTime() - 60 * 60 * 1000);
+    const candidates = await this.prisma.deployment.findMany({
+      where: {
+        projectId,
+        deployedAt: {
+          gte: windowStart,
+          lte: incidentCreatedAt,
+        },
+        status: {
+          not: 'CANCELED',
+        },
+      },
+      orderBy: { deployedAt: 'desc' },
+      take: 25,
+    });
+
+    if (!candidates || candidates.length === 0) {
+      return null;
+    }
+
+    const targetService = serviceName.trim().toLowerCase();
+    const scored = candidates
+      .map((dep) => {
+        let score = 0;
+        const depService = dep.serviceName.trim().toLowerCase();
+        if (depService === targetService) {
+          score += 100;
+        } else if (
+          targetService &&
+          (depService.includes(targetService) || targetService.includes(depService))
+        ) {
+          score += 50;
+        }
+        if (dep.environment.toLowerCase() === 'production') {
+          score += 20;
+        }
+        if (dep.status === 'READY' || dep.status === 'FAILED') {
+          score += 10;
+        }
+        return { dep, score };
+      })
+      .sort((a, b) => {
+        if (b.score !== a.score) return b.score - a.score;
+        return b.dep.deployedAt.getTime() - a.dep.deployedAt.getTime();
+      });
+
+    const chosen = scored[0].dep;
+    const lagMinutes = Math.max(
+      0,
+      Math.round(
+        (incidentCreatedAt.getTime() - chosen.deployedAt.getTime()) / 60000,
+      ),
+    );
+
+    return { deployment: chosen, lagMinutes };
+  }
+
+  /**
    * Diagnoses an incident by finding its trace, reconstructing the span tree,
    * isolating the critical failure path, and running AI diagnosis.
    * Persists the synthesized post-mortem and executive summary back into PostgreSQL.
@@ -96,6 +166,7 @@ export class RcaService {
             githubDefaultBranch: true,
           },
         },
+        suspectDeployment: true,
       },
     });
 
@@ -140,6 +211,42 @@ export class RcaService {
       }
     }
 
+    // Correlate suspect cloud deployment (Render / Vercel / Custom) within 60m prior to incident
+    let suspectDeployment = incident.suspectDeployment
+      ? {
+          deployment: incident.suspectDeployment,
+          lagMinutes:
+            incident.deployLagMinutes ??
+            Math.max(
+              0,
+              Math.round(
+                (incident.createdAt.getTime() -
+                  incident.suspectDeployment.deployedAt.getTime()) /
+                  60000,
+              ),
+            ),
+        }
+      : null;
+
+    if (!suspectDeployment) {
+      try {
+        suspectDeployment = await this.findSuspectDeployment(
+          incident.projectId,
+          incident.createdAt,
+          incident.serviceName,
+        );
+        if (suspectDeployment) {
+          this.logger.log(
+            `Correlated suspect deployment ${suspectDeployment.deployment.provider} ${suspectDeployment.deployment.externalDeployId} (${suspectDeployment.lagMinutes}m prior) for incident ${incident.id}`,
+          );
+        }
+      } catch (err: any) {
+        this.logger.warn(
+          `Suspect deployment correlation failed for incident ${incident.id}: ${err?.message || err}`,
+        );
+      }
+    }
+
     let traceId = traceIdOverride || incident.traceId;
 
     // If no traceId on incident record, sample the most recent error trace from ClickHouse for this service & project
@@ -168,6 +275,10 @@ Traffic volume or error rate spiked beyond safe operating bounds. ClickHouse rec
         suspectCommit
           ? `\n- **Suspect Commit:** [${suspectCommit.sha.slice(0, 7)}](${suspectCommit.url}) - "${suspectCommit.message}" by @${suspectCommit.author}`
           : ''
+      }${
+        suspectDeployment
+          ? `\n- **Suspect Deployment:** Occurred ${suspectDeployment.lagMinutes}m after ${suspectDeployment.deployment.provider} ${suspectDeployment.deployment.environment} deploy \`${suspectDeployment.deployment.externalDeployId}\`${suspectDeployment.deployment.branch ? ` on branch \`${suspectDeployment.deployment.branch}\`` : ''}${suspectDeployment.deployment.commitAuthor ? ` by @${suspectDeployment.deployment.commitAuthor}` : ''}`
+          : ''
       }
 
 ## Remediation & Action Items
@@ -188,12 +299,17 @@ Traffic volume or error rate spiked beyond safe operating bounds. ClickHouse rec
           suspectCommitMessage: suspectCommit?.message || incident.suspectCommitMessage,
           suspectCommitAuthor: suspectCommit?.author || incident.suspectCommitAuthor,
           suspectCommitUrl: suspectCommit?.url || incident.suspectCommitUrl,
+          suspectDeploymentId:
+            suspectDeployment?.deployment.id || incident.suspectDeploymentId,
+          deployLagMinutes:
+            suspectDeployment?.lagMinutes ?? incident.deployLagMinutes ?? null,
           updatedAt: new Date(),
         },
         include: {
           project: {
             select: { id: true, name: true, slug: true },
           },
+          suspectDeployment: true,
         },
       });
 
@@ -237,6 +353,22 @@ Traffic volume or error rate spiked beyond safe operating bounds. ClickHouse rec
         totalSpans: tree.totalSpans,
       },
       suspectCommit: suspectCommit || undefined,
+      suspectDeployment: suspectDeployment
+        ? {
+            id: suspectDeployment.deployment.id,
+            provider: suspectDeployment.deployment.provider,
+            externalDeployId: suspectDeployment.deployment.externalDeployId,
+            serviceName: suspectDeployment.deployment.serviceName,
+            environment: suspectDeployment.deployment.environment,
+            status: suspectDeployment.deployment.status,
+            commitSha: suspectDeployment.deployment.commitSha,
+            commitMessage: suspectDeployment.deployment.commitMessage,
+            commitAuthor: suspectDeployment.deployment.commitAuthor,
+            branch: suspectDeployment.deployment.branch,
+            deployUrl: suspectDeployment.deployment.deployUrl,
+            lagMinutes: suspectDeployment.lagMinutes,
+          }
+        : undefined,
     });
 
     const resolvedSeverity = this.notificationEngine.deriveIncidentSeverity(
@@ -256,12 +388,17 @@ Traffic volume or error rate spiked beyond safe operating bounds. ClickHouse rec
         suspectCommitMessage: suspectCommit?.message || incident.suspectCommitMessage,
         suspectCommitAuthor: suspectCommit?.author || incident.suspectCommitAuthor,
         suspectCommitUrl: suspectCommit?.url || incident.suspectCommitUrl,
+        suspectDeploymentId:
+          suspectDeployment?.deployment.id || incident.suspectDeploymentId,
+        deployLagMinutes:
+          suspectDeployment?.lagMinutes ?? incident.deployLagMinutes ?? null,
         updatedAt: new Date(),
       },
       include: {
         project: {
           select: { id: true, name: true, slug: true },
         },
+        suspectDeployment: true,
       },
     });
 
@@ -335,6 +472,7 @@ Traffic volume or error rate spiked beyond safe operating bounds. ClickHouse rec
             githubDefaultBranch: true,
           },
         },
+        suspectDeployment: true,
       },
     });
 
@@ -386,6 +524,17 @@ Traffic volume or error rate spiked beyond safe operating bounds. ClickHouse rec
       body += `- **Commit:** [\`${incident.suspectCommitSha.slice(0, 7)}\`](${incident.suspectCommitUrl})\n`;
       body += `- **Author:** ${incident.suspectCommitAuthor || 'Unknown'}\n`;
       body += `- **Message:** "${incident.suspectCommitMessage || 'No commit message'}"\n\n`;
+    }
+
+    if (incident.suspectDeployment) {
+      const dep = incident.suspectDeployment;
+      body += `### 🚀 Correlated Suspect Deployment\n`;
+      body += `*Occurred ${incident.deployLagMinutes ?? 0}m after ${dep.provider} ${dep.environment} deploy \`${dep.externalDeployId}\`:*\n`;
+      body += `- **Service:** \`${dep.serviceName}\` (${dep.status})\n`;
+      if (dep.branch) body += `- **Branch:** \`${dep.branch}\`\n`;
+      if (dep.commitAuthor) body += `- **Triggered By:** ${dep.commitAuthor}\n`;
+      if (dep.deployUrl) body += `- **Deploy URL:** ${dep.deployUrl}\n`;
+      body += `\n`;
     }
 
     if (traceDeepLink) {

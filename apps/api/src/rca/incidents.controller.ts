@@ -59,6 +59,7 @@ export class IncidentsController {
         project: {
           select: { id: true, name: true, slug: true, ownerId: true },
         },
+        suspectDeployment: true,
       },
     });
 
@@ -126,6 +127,7 @@ export class IncidentsController {
         project: {
           select: { id: true, name: true, slug: true },
         },
+        suspectDeployment: true,
       },
     });
   }

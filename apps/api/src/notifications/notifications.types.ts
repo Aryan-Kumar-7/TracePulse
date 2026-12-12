@@ -14,6 +14,17 @@ export interface NotificationSuspectCommit {
   url?: string | null;
 }
 
+export interface NotificationSuspectDeployment {
+  provider: string;
+  externalDeployId: string;
+  serviceName: string;
+  environment: string;
+  branch?: string | null;
+  commitAuthor?: string | null;
+  deployUrl?: string | null;
+  lagMinutes?: number | null;
+}
+
 export interface NotificationEvent {
   eventType: NotificationEventType;
   severity: NotificationSeverity;
@@ -27,6 +38,7 @@ export interface NotificationEvent {
   p99LatencyMs?: number;
   traceId?: string | null;
   suspectCommit?: NotificationSuspectCommit | null;
+  suspectDeployment?: NotificationSuspectDeployment | null;
   incidentUrl?: string;
   traceUrl?: string;
   timestamp?: string;

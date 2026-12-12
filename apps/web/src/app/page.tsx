@@ -1,11 +1,13 @@
 'use client';
 
 import React, { Suspense, useEffect, useState } from 'react';
+import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import {
   Activity,
   AlertTriangle,
   ArrowRight,
+  ArrowUpRight,
   BarChart3,
   CheckCircle2,
   Clock,
@@ -13,9 +15,11 @@ import {
   Database,
   Flame,
   Gauge,
+  GitBranch,
   Layers,
   Radio,
   RefreshCw,
+  Rocket,
   Server,
   ShieldAlert,
   Sparkles,
@@ -24,8 +28,8 @@ import {
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
-import type { Incident, ServiceMetrics } from '@/lib/types';
-import { formatMs, formatNumber, formatPercent, cn } from '@/lib/utils';
+import type { DeploymentItem, Incident, ServiceMetrics } from '@/lib/types';
+import { formatMs, formatNumber, formatPercent, timeAgo, cn } from '@/lib/utils';
 import { Navbar } from '@/components/layout/Navbar';
 import { MetricStatCard } from '@/components/overview/MetricStatCard';
 import { ServiceHealthCards } from '@/components/overview/ServiceHealthCards';
@@ -54,6 +58,7 @@ function DashboardContent() {
 
   const [services, setServices] = useState<ServiceMetrics[]>([]);
   const [incidents, setIncidents] = useState<Incident[]>([]);
+  const [deployments, setDeployments] = useState<DeploymentItem[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [fetchError, setFetchError] = useState<string | null>(null);
@@ -78,9 +83,10 @@ function DashboardContent() {
 
       const minutes = getMinutesForRange(timeRange);
 
-      const [metricsRes, incidentsRes] = await Promise.allSettled([
+      const [metricsRes, incidentsRes, deploymentsRes] = await Promise.allSettled([
         api.getServiceMetrics(minutes, activeProject?.id),
         api.getIncidents({ projectId: activeProject?.id, limit: 50 }),
+        api.getDeployments({ projectId: activeProject?.id, limit: 4 }),
       ]);
 
       if (metricsRes.status === 'fulfilled') {
@@ -93,6 +99,12 @@ function DashboardContent() {
         setIncidents(incidentsRes.value);
       } else {
         console.warn('Failed to fetch incidents:', incidentsRes.reason);
+      }
+
+      if (deploymentsRes.status === 'fulfilled') {
+        setDeployments(deploymentsRes.value.deployments || []);
+      } else {
+        setDeployments([]);
       }
 
       if (metricsRes.status === 'rejected' && incidentsRes.status === 'rejected') {
@@ -406,6 +418,79 @@ function DashboardContent() {
                     }}
                   />
                 </div>
+
+                {/* Recent Cloud Deployments Correlation Strip */}
+                <Card className="p-4 sm:p-5 border-border bg-card/60">
+                  <div className="flex flex-wrap items-center justify-between gap-3 mb-3">
+                    <div className="flex items-center gap-2">
+                      <Rocket className="h-4 w-4 text-indigo-400" />
+                      <h3 className="text-sm font-bold text-foreground">
+                        Recent Cloud Deployments
+                      </h3>
+                      <span className="text-[11px] text-muted-foreground hidden sm:inline">
+                        Render &amp; Vercel releases correlated with incidents
+                      </span>
+                    </div>
+                    <Link
+                      href={deployments.length > 0 ? '/deployments' : '/settings/integrations'}
+                      className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline"
+                    >
+                      <span>{deployments.length > 0 ? 'View Full Timeline' : 'Connect Render / Vercel'}</span>
+                      <ArrowUpRight className="h-3.5 w-3.5" />
+                    </Link>
+                  </div>
+
+                  {deployments.length === 0 ? (
+                    <div className="text-xs text-muted-foreground py-2 flex flex-wrap items-center justify-between gap-2">
+                      <span>
+                        No Render or Vercel deployments tracked for this project yet.
+                      </span>
+                      <Link
+                        href="/settings/integrations"
+                        className="text-primary font-medium hover:underline"
+                      >
+                        Set up per-project deploy webhook →
+                      </Link>
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
+                      {deployments.map((dep) => (
+                        <div
+                          key={dep.id}
+                          className="p-3 rounded-xl border border-border/80 bg-background/60 space-y-1.5"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-mono text-[10px] font-bold text-indigo-400">
+                              {dep.provider} • {dep.environment}
+                            </span>
+                            <span
+                              className={cn(
+                                'rounded-full px-1.5 py-0.5 text-[10px] font-semibold border',
+                                dep.status === 'READY'
+                                  ? 'bg-emerald-500/15 text-emerald-500 border-emerald-500/30'
+                                  : dep.status === 'FAILED'
+                                    ? 'bg-rose-500/15 text-rose-500 border-rose-500/30'
+                                    : 'bg-amber-500/15 text-amber-500 border-amber-500/30',
+                              )}
+                            >
+                              {dep.status}
+                            </span>
+                          </div>
+                          <div className="text-xs font-bold text-foreground truncate">
+                            {dep.serviceName}
+                          </div>
+                          <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground">
+                            <span className="inline-flex items-center gap-1 font-mono truncate">
+                              <GitBranch className="h-3 w-3 text-primary shrink-0" />
+                              {dep.branch || 'main'}
+                            </span>
+                            <span className="shrink-0">{timeAgo(dep.deployedAt)}</span>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </Card>
 
                 {/* Per-Service Health Breakdown Cards */}
                 <div className="space-y-4">

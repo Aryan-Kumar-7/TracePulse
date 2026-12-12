@@ -30,6 +30,7 @@ import type {
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/card';
 import { SlackIntegrationCard } from '@/components/integrations/SlackIntegrationCard';
+import { CloudDeploymentsCard } from '@/components/integrations/CloudDeploymentsCard';
 
 function IntegrationsContent() {
   const searchParams = useSearchParams();
@@ -622,6 +623,12 @@ function IntegrationsContent() {
 
         {/* Slack Incoming Webhooks Integration Card */}
         <SlackIntegrationCard
+          projectId={currentProjectId}
+          projectName={status?.project?.name || activeProject?.name}
+        />
+
+        {/* Multi-Tenant Cloud Deployments (Render & Vercel) Card */}
+        <CloudDeploymentsCard
           projectId={currentProjectId}
           projectName={status?.project?.name || activeProject?.name}
         />

@@ -14,6 +14,7 @@ import {
   Network,
   Play,
   RefreshCw,
+  Rocket,
   Search,
   Server,
   ShieldAlert,
@@ -105,6 +106,17 @@ export function CommandPalette({
       icon: ShieldAlert,
       onSelect: () => {
         router.push('/incidents');
+        onClose();
+      },
+    },
+    {
+      id: 'nav-deployments',
+      category: 'Navigation',
+      label: 'Cloud Deployments Timeline (Render & Vercel)',
+      shortcut: 'G D',
+      icon: Rocket,
+      onSelect: () => {
+        router.push('/deployments');
         onClose();
       },
     },

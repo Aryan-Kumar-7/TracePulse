@@ -5,7 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { Incident, IncidentChatMessage, IncidentChatRole } from '@prisma/client';
+import { Deployment, Incident, IncidentChatMessage, IncidentChatRole } from '@prisma/client';
 import {
   CriticalFailurePath,
   IncidentChatMessageItem,
@@ -25,6 +25,7 @@ const GEMINI_TIMEOUT_MS = 15_000;
 
 export interface IncidentChatContext {
   incident: Incident;
+  suspectDeployment?: Deployment | null;
   traceId: string | null;
   tree: SpanTree | null;
   criticalPath: CriticalFailurePath | null;
@@ -135,6 +136,7 @@ export class IncidentChatService {
 
     const incident = await this.prisma.incident.findUnique({
       where: { id: incidentId },
+      include: { suspectDeployment: true },
     });
 
     if (!incident) {
@@ -182,6 +184,16 @@ export class IncidentChatService {
    * Loads telemetry context for the incident from ClickHouse and SpanTreeService.
    */
   async loadIncidentContext(incident: Incident): Promise<IncidentChatContext> {
+    let suspectDeployment: Deployment | null =
+      (incident as Incident & { suspectDeployment?: Deployment | null })
+        .suspectDeployment ?? null;
+
+    if (!suspectDeployment && incident.suspectDeploymentId && this.prisma.deployment?.findUnique) {
+      suspectDeployment = await this.prisma.deployment
+        .findUnique({ where: { id: incident.suspectDeploymentId } })
+        .catch(() => null);
+    }
+
     let traceId = incident.traceId || null;
 
     if (!traceId) {
@@ -194,6 +206,7 @@ export class IncidentChatService {
     if (!traceId) {
       return {
         incident,
+        suspectDeployment,
         traceId: null,
         tree: null,
         criticalPath: null,
@@ -207,6 +220,7 @@ export class IncidentChatService {
       if (!spans || spans.length === 0) {
         return {
           incident,
+          suspectDeployment,
           traceId,
           tree: null,
           criticalPath: null,
@@ -222,6 +236,7 @@ export class IncidentChatService {
 
       return {
         incident,
+        suspectDeployment,
         traceId,
         tree,
         criticalPath,
@@ -234,6 +249,7 @@ export class IncidentChatService {
       );
       return {
         incident,
+        suspectDeployment,
         traceId,
         tree: null,
         criticalPath: null,
@@ -279,7 +295,14 @@ export class IncidentChatService {
    * Builds the grounded system instruction used by Gemini for multi-turn incident Q&A.
    */
   buildSystemInstruction(context: IncidentChatContext): string {
-    const { incident, traceId, criticalPath, asciiTree, failingSpanAttributes } = context;
+    const {
+      incident,
+      suspectDeployment,
+      traceId,
+      criticalPath,
+      asciiTree,
+      failingSpanAttributes,
+    } = context;
 
     const suspectCommitBlock = incident.suspectCommitSha
       ? [
@@ -287,6 +310,26 @@ export class IncidentChatService {
           `- Author: ${incident.suspectCommitAuthor || 'Unknown'}`,
           `- Message: ${incident.suspectCommitMessage || 'N/A'}`,
           incident.suspectCommitUrl ? `- URL: ${incident.suspectCommitUrl}` : null,
+        ]
+          .filter(Boolean)
+          .join('\n')
+      : 'None correlated within the 60-minute pre-incident window.';
+
+    const suspectDeploymentBlock = suspectDeployment
+      ? [
+          `- Summary: Occurred ${incident.deployLagMinutes ?? 0}m after ${suspectDeployment.provider} ${suspectDeployment.environment} deploy ${suspectDeployment.externalDeployId}`,
+          `- Service: ${suspectDeployment.serviceName} (${suspectDeployment.status})`,
+          suspectDeployment.branch ? `- Branch: ${suspectDeployment.branch}` : null,
+          suspectDeployment.commitSha
+            ? `- Commit SHA: ${suspectDeployment.commitSha}`
+            : null,
+          suspectDeployment.commitAuthor
+            ? `- Triggered By: ${suspectDeployment.commitAuthor}`
+            : null,
+          suspectDeployment.commitMessage
+            ? `- Commit Message: ${suspectDeployment.commitMessage}`
+            : null,
+          suspectDeployment.deployUrl ? `- Deploy URL: ${suspectDeployment.deployUrl}` : null,
         ]
           .filter(Boolean)
           .join('\n')
@@ -368,6 +411,9 @@ SECURITY & GROUNDING RULES:
 
 === CORRELATED SUSPECT COMMIT ===
 ${suspectCommitBlock}
+
+=== CORRELATED SUSPECT CLOUD DEPLOYMENT ===
+${suspectDeploymentBlock}
 
 === CRITICAL FAILURE PATH ===
 ${criticalPathBlock}
@@ -519,7 +565,23 @@ ${reportExcerpt}`;
       /\b(circuit|breaker|retry|backoff|wrapper|resilience|timeout|opossum)\b/.test(q);
 
     if (asksCommit) {
+      const dep = context.suspectDeployment;
+      const deploymentNote = dep
+        ? `\n\n### Correlated Cloud Deployment\n- **Release:** Occurred **${incident.deployLagMinutes ?? 0}m** after ${dep.provider} \`${dep.environment}\` deploy \`${dep.externalDeployId}\` (${dep.serviceName}, status: \`${dep.status}\`)${dep.branch ? ` on branch \`${dep.branch}\`` : ''}${dep.commitAuthor ? ` by @${dep.commitAuthor}` : ''}${dep.deployUrl ? ` ([view deploy](${dep.deployUrl}))` : ''}`
+        : '';
+
       if (!incident.suspectCommitSha) {
+        if (dep) {
+          return `### Suspect Deployment Correlation: \`${dep.externalDeployId}\`
+
+Incident occurred **${incident.deployLagMinutes ?? 0}m** after **${dep.provider}** \`${dep.environment}\` deploy \`${dep.externalDeployId}\` for \`${dep.serviceName}\`.
+
+- **Status:** \`${dep.status}\`
+- **Branch:** \`${dep.branch || 'main'}\`
+- **Triggered By:** ${dep.commitAuthor || 'Unknown'}
+- **Failing Operation:** \`${failingService}\` ➔ \`${failingOp}\` (${errorMsg})`;
+        }
+
         return `### Suspect Commit Correlation Check
 
 No suspect commit was correlated for **\`${incident.serviceName}\`** within the 60-minute window prior to incident creation.
@@ -553,7 +615,7 @@ ${
   dbStatement
     ? `Because the trace failed on database statement \`${dbStatement}\`, inspect \`git show ${shortSha}\` for query, lock, or transaction boundary changes.`
     : `Inspect \`git show ${shortSha}\` for changes touching \`${failingService}\`, downstream timeouts, or error handling.`
-}`;
+}${deploymentNote}`;
     }
 
     if (asksIndexOrPrismaFix) {
@@ -647,6 +709,7 @@ ${asciiTree ? `\n**Span Waterfall:**\n\`\`\`\n${asciiTree}\n\`\`\`` : ''}`;
 - **Metrics:** Error Rate **${incident.errorRate}%** | P99 Latency **${incident.p99LatencyMs}ms**
 - **Originating Failure:** \`${failingService}\` on \`${failingOp}\` — \`${errorMsg}\`
 ${incident.suspectCommitSha ? `- **Suspect Commit:** \`${incident.suspectCommitSha.slice(0, 7)}\` ("${incident.suspectCommitMessage || ''}") by ${incident.suspectCommitAuthor || 'Unknown'}` : ''}
+${context.suspectDeployment ? `- **Suspect Deployment:** Occurred ${incident.deployLagMinutes ?? 0}m after ${context.suspectDeployment.provider} ${context.suspectDeployment.environment} deploy \`${context.suspectDeployment.externalDeployId}\`` : ''}
 
 **Suggested follow-ups:**
 - Ask *"Which exact span or SQL query failed?"* for span-level attributes and the call waterfall.

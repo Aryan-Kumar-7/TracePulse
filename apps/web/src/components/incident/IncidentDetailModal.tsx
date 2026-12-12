@@ -13,6 +13,7 @@ import {
   Github,
   Layers,
   MessageSquare,
+  Rocket,
   RotateCcw,
   Sparkles,
 } from 'lucide-react';
@@ -205,6 +206,51 @@ export function IncidentDetailModal({
                 className="inline-flex items-center gap-1 text-[11px] font-semibold text-purple-700 dark:text-purple-300 hover:underline transition-colors shrink-0"
               >
                 <span>View Commit</span>
+                <ArrowUpRight className="h-3 w-3" />
+              </a>
+            )}
+          </div>
+        )}
+
+        {/* Suspect Deployment Banner */}
+        {incident.suspectDeployment && (
+          <div className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-xl bg-indigo-500/10 border border-indigo-500/25 text-xs">
+            <div className="flex items-center gap-2.5">
+              <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-indigo-500/20 text-indigo-600 dark:text-indigo-400 shrink-0">
+                <Rocket className="h-4 w-4" />
+              </div>
+              <div>
+                <span className="font-semibold text-indigo-700 dark:text-indigo-300">
+                  Correlated Suspect Deployment:
+                </span>{' '}
+                <span className="text-foreground font-medium">
+                  Occurred {incident.deployLagMinutes ?? 0}m after{' '}
+                  <strong className="font-mono">{incident.suspectDeployment.provider}</strong>{' '}
+                  {incident.suspectDeployment.environment} deploy{' '}
+                  <span className="font-mono font-bold">
+                    {incident.suspectDeployment.externalDeployId}
+                  </span>
+                </span>
+                {incident.suspectDeployment.branch && (
+                  <span className="text-muted-foreground ml-1.5">
+                    on branch <code className="font-mono text-foreground">{incident.suspectDeployment.branch}</code>
+                  </span>
+                )}
+                {incident.suspectDeployment.commitAuthor && (
+                  <span className="text-indigo-600 dark:text-indigo-400 ml-1.5 font-medium">
+                    by @{incident.suspectDeployment.commitAuthor}
+                  </span>
+                )}
+              </div>
+            </div>
+            {incident.suspectDeployment.deployUrl && (
+              <a
+                href={incident.suspectDeployment.deployUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-700 dark:text-indigo-300 hover:underline transition-colors shrink-0"
+              >
+                <span>View Deploy</span>
                 <ArrowUpRight className="h-3 w-3" />
               </a>
             )}

@@ -21,6 +21,22 @@ import type {
   TraceTimeRange,
   TraceSearchItem,
   TraceSearchResponse,
+  DeployProvider,
+  DeployStatus,
+  DeployEnvironment,
+  SuspectDeploymentSummary,
+  DeploymentItem,
+  DeployConnectionView,
+  CreateDeployConnectionResponse,
+  RotateDeploySecretResponse,
+  RevealDeploySecretResponse,
+  SyncDeploymentsResponse,
+  TestDeployConnectionResponse,
+  VercelInstallationSummary,
+  RenderInstallationSummary,
+  DiscoveredVercelProject,
+  DiscoveredRenderService,
+  DeployIntegrationsStatus,
 } from '@tracepulse/shared';
 
 export type {
@@ -46,6 +62,22 @@ export type {
   TraceTimeRange,
   TraceSearchItem,
   TraceSearchResponse,
+  DeployProvider,
+  DeployStatus,
+  DeployEnvironment,
+  SuspectDeploymentSummary,
+  DeploymentItem,
+  DeployConnectionView,
+  CreateDeployConnectionResponse,
+  RotateDeploySecretResponse,
+  RevealDeploySecretResponse,
+  SyncDeploymentsResponse,
+  TestDeployConnectionResponse,
+  VercelInstallationSummary,
+  RenderInstallationSummary,
+  DiscoveredVercelProject,
+  DiscoveredRenderService,
+  DeployIntegrationsStatus,
 };
 
 export interface TraceTreeResponse {
@@ -84,6 +116,9 @@ export interface Incident {
   suspectCommitUrl?: string | null;
   githubIssueNumber?: number | null;
   githubIssueUrl?: string | null;
+  suspectDeploymentId?: string | null;
+  deployLagMinutes?: number | null;
+  suspectDeployment?: SuspectDeploymentSummary | null;
   project?: {
     id: string;
     name: string;

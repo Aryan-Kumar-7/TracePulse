@@ -33,6 +33,9 @@ describe('RcaService', () => {
         findUnique: vi.fn(),
         update: vi.fn(),
       },
+      deployment: {
+        findMany: vi.fn().mockResolvedValue([]),
+      },
     };
 
     mockClickHouse = {
@@ -245,5 +248,76 @@ describe('RcaService', () => {
     expect(mockNotificationEngine.dispatchIncidentResolvedAlert).toHaveBeenCalledWith(
       expect.objectContaining({ id: 'inc-123', status: 'RESOLVED' }),
     );
+  });
+
+  it('correlates suspect cloud deployment within 60m prior to incident and persists lag minutes', async () => {
+    const incidentTime = new Date('2026-12-12T12:15:00.000Z');
+    const previewDeployTime = new Date('2026-12-12T12:12:00.000Z');
+    const prodDeployTime = new Date('2026-12-12T12:11:00.000Z');
+
+    const incWithTime = {
+      ...mockIncident,
+      traceId: null,
+      createdAt: incidentTime,
+    };
+
+    mockPrisma.incident.findUnique.mockResolvedValue(incWithTime);
+    mockPrisma.incident.update.mockImplementation((args: any) => ({
+      ...incWithTime,
+      ...args.data,
+    }));
+
+    mockPrisma.deployment.findMany.mockResolvedValue([
+      {
+        id: 'dep-preview-web',
+        projectId: 'proj-1',
+        provider: 'VERCEL',
+        externalDeployId: 'dpl_preview',
+        serviceName: 'web-frontend',
+        environment: 'preview',
+        status: 'READY',
+        commitSha: '1111111',
+        commitMessage: 'preview tweak',
+        commitAuthor: 'bob',
+        branch: 'feat/ui',
+        deployUrl: 'https://preview.vercel.app',
+        deployedAt: previewDeployTime,
+      },
+      {
+        id: 'dep-prod-order',
+        projectId: 'proj-1',
+        provider: 'RENDER',
+        externalDeployId: 'dep-render-42',
+        serviceName: 'order-service',
+        environment: 'production',
+        status: 'READY',
+        commitSha: '2222222',
+        commitMessage: 'feat: update order lock timeout',
+        commitAuthor: 'aryan',
+        branch: 'main',
+        deployUrl: 'https://order-service.onrender.com',
+        deployedAt: prodDeployTime,
+      },
+    ]);
+
+    await rcaService.diagnoseIncident('inc-123');
+
+    expect(mockPrisma.deployment.findMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          projectId: 'proj-1',
+          deployedAt: {
+            gte: new Date('2026-12-12T11:15:00.000Z'),
+            lte: incidentTime,
+          },
+        }),
+      }),
+    );
+
+    const updateCall = mockPrisma.incident.update.mock.calls[0][0];
+    expect(updateCall.data.suspectDeploymentId).toBe('dep-prod-order');
+    expect(updateCall.data.deployLagMinutes).toBe(4);
+    expect(updateCall.data.rootCauseMarkdown).toContain('dep-render-42');
+    expect(updateCall.data.rootCauseMarkdown).toContain('4m after RENDER production deploy');
   });
 });

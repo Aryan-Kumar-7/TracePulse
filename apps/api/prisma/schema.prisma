@@ -41,6 +41,19 @@ enum IncidentChatRole {
   ASSISTANT
 }
 
+enum DeployProvider {
+  RENDER
+  VERCEL
+  CUSTOM
+}
+
+enum DeployStatus {
+  BUILDING
+  READY
+  FAILED
+  CANCELED
+}
+
 model User {
   id           String    @id @default(uuid())
   email        String    @unique
@@ -68,6 +81,8 @@ model Project {
   alertRules           AlertRule[]
   notificationChannels NotificationChannel[]
   inAppNotifications   InAppNotification[]
+  deployConnections    DeployConnection[]
+  deployments          Deployment[]
   // GitHub 1-Click App Integration
   githubInstallationId Int?                @map("github_installation_id")
   githubInstallation   GithubInstallation? @relation(fields: [githubInstallationId], references: [installationId], onDelete: SetNull)
@@ -77,6 +92,11 @@ model Project {
   // Slack 1-Click OAuth Integration
   slackInstallationId  String?             @map("slack_installation_id")
   slackInstallation    SlackInstallation?  @relation(fields: [slackInstallationId], references: [id], onDelete: SetNull)
+  // Cloud Deployments (Vercel 1-Click OAuth & Render Account Integration)
+  vercelInstallationId String?             @map("vercel_installation_id")
+  vercelInstallation   VercelInstallation? @relation(fields: [vercelInstallationId], references: [id], onDelete: SetNull)
+  renderInstallationId String?             @map("render_installation_id")
+  renderInstallation   RenderInstallation? @relation(fields: [renderInstallationId], references: [id], onDelete: SetNull)
   createdAt            DateTime            @default(now()) @map("created_at")
   updatedAt            DateTime            @updatedAt @map("updated_at")
 
@@ -108,6 +128,33 @@ model SlackInstallation {
   updatedAt DateTime  @updatedAt @map("updated_at")
 
   @@map("slack_installations")
+}
+
+model VercelInstallation {
+  id                    String    @id @default(uuid())
+  configurationId       String    @unique @map("configuration_id")
+  teamId                String?   @map("team_id")
+  accountName           String    @map("account_name")
+  accessTokenEncrypted  String    @map("access_token_encrypted")
+  refreshTokenEncrypted String?   @map("refresh_token_encrypted")
+  tokenExpiresAt        DateTime? @map("token_expires_at")
+  projects              Project[]
+  createdAt             DateTime  @default(now()) @map("created_at")
+  updatedAt             DateTime  @updatedAt @map("updated_at")
+
+  @@map("vercel_installations")
+}
+
+model RenderInstallation {
+  id                String    @id @default(uuid())
+  ownerId           String    @unique @map("owner_id")
+  accountName       String    @map("account_name")
+  apiTokenEncrypted String    @map("api_token_encrypted")
+  projects          Project[]
+  createdAt         DateTime  @default(now()) @map("created_at")
+  updatedAt         DateTime  @updatedAt @map("updated_at")
+
+  @@map("render_installations")
 }
 
 model ApiKey {
@@ -154,8 +201,14 @@ model Incident {
   githubIssueNumber    Int?      @map("github_issue_number")
   githubIssueUrl       String?   @map("github_issue_url")
 
+  // Cloud Deployment Regression Correlation (v2.0)
+  suspectDeploymentId  String?     @map("suspect_deployment_id")
+  suspectDeployment    Deployment? @relation("SuspectDeployment", fields: [suspectDeploymentId], references: [id], onDelete: SetNull)
+  deployLagMinutes     Int?        @map("deploy_lag_minutes")
+
   @@index([projectId, serviceName, status])
   @@index([githubIssueNumber])
+  @@index([suspectDeploymentId])
   @@map("incidents")
 }
 
@@ -230,4 +283,53 @@ model IncidentChatMessage {
 
   @@index([incidentId, createdAt])
   @@map("incident_chat_messages")
+}
+
+model DeployConnection {
+  id                     String         @id @default(uuid())
+  projectId              String         @map("project_id")
+  project                Project        @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  provider               DeployProvider
+  displayName            String         @map("display_name")
+  webhookPublicId        String         @unique @map("webhook_public_id")
+  webhookSecretEncrypted String         @map("webhook_secret_encrypted")
+  apiTokenEncrypted      String?        @map("api_token_encrypted")
+  externalServiceId      String?        @map("external_service_id")
+  isEnabled              Boolean        @default(true) @map("is_enabled")
+  lastWebhookAt          DateTime?      @map("last_webhook_at")
+  lastSyncedAt           DateTime?      @map("last_synced_at")
+  lastError              String?        @map("last_error")
+  deployments            Deployment[]
+  createdAt              DateTime       @default(now()) @map("created_at")
+  updatedAt              DateTime       @updatedAt @map("updated_at")
+
+  @@index([projectId, provider])
+  @@map("deploy_connections")
+}
+
+model Deployment {
+  id               String            @id @default(uuid())
+  projectId        String            @map("project_id")
+  project          Project           @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  connectionId     String?           @map("connection_id")
+  connection       DeployConnection? @relation(fields: [connectionId], references: [id], onDelete: SetNull)
+  provider         DeployProvider
+  externalDeployId String            @map("external_deploy_id")
+  serviceName      String            @map("service_name")
+  environment      String            @default("production")
+  status           DeployStatus      @default(BUILDING)
+  commitSha        String?           @map("commit_sha")
+  commitMessage    String?           @map("commit_message")
+  commitAuthor     String?           @map("commit_author")
+  branch           String?
+  deployUrl        String?           @map("deploy_url")
+  metadata         Json?
+  deployedAt       DateTime          @default(now()) @map("deployed_at")
+  createdAt        DateTime          @default(now()) @map("created_at")
+  incidents        Incident[]        @relation("SuspectDeployment")
+
+  @@unique([projectId, provider, externalDeployId])
+  @@index([projectId, deployedAt])
+  @@index([projectId, serviceName, deployedAt])
+  @@map("deployments")
 }

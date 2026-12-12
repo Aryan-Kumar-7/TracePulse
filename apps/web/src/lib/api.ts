@@ -23,6 +23,17 @@ import type {
   SendIncidentChatMessageResponse,
   ClearIncidentChatResponse,
   TraceSearchResponse,
+  DeployProvider,
+  DeploymentItem,
+  DeployConnectionView,
+  CreateDeployConnectionResponse,
+  RotateDeploySecretResponse,
+  RevealDeploySecretResponse,
+  SyncDeploymentsResponse,
+  TestDeployConnectionResponse,
+  DeployIntegrationsStatus,
+  DiscoveredVercelProject,
+  DiscoveredRenderService,
 } from './types';
 
 const API_BASE_URL =
@@ -742,6 +753,248 @@ class ApiClient {
       `/v1/notifications/read-all${query}`,
       { method: 'POST', body: JSON.stringify({ projectId }) },
     );
+  }
+
+  // ==========================================
+  // Multi-Tenant Cloud Deployments APIs
+  // ==========================================
+
+  /**
+   * Lists recent deployments for the active project
+   */
+  async getDeployments(params?: {
+    projectId?: string;
+    environment?: string;
+    provider?: DeployProvider;
+    limit?: number;
+  }): Promise<{ deployments: DeploymentItem[] }> {
+    const searchParams = new URLSearchParams();
+    if (params?.projectId) searchParams.set('projectId', params.projectId);
+    if (params?.environment && params.environment !== 'all') {
+      searchParams.set('environment', params.environment);
+    }
+    if (params?.provider) searchParams.set('provider', params.provider);
+    if (params?.limit) searchParams.set('limit', String(params.limit));
+    const qs = searchParams.toString();
+    return this.request<{ deployments: DeploymentItem[] }>(
+      `/v1/deployments${qs ? `?${qs}` : ''}`,
+    );
+  }
+
+  /**
+   * Lists Render/Vercel/Custom deployment connections for a project
+   */
+  async getDeployConnections(
+    projectId?: string,
+  ): Promise<{ connections: DeployConnectionView[] }> {
+    const query = projectId ? `?projectId=${encodeURIComponent(projectId)}` : '';
+    return this.request<{ connections: DeployConnectionView[] }>(
+      `/v1/deployments/connections${query}`,
+    );
+  }
+
+  /**
+   * Creates a new per-project Render, Vercel, or Custom deployment connection
+   */
+  async createDeployConnection(data: {
+    projectId: string;
+    provider: DeployProvider;
+    displayName: string;
+    externalServiceId?: string;
+    apiToken?: string;
+    isEnabled?: boolean;
+  }): Promise<CreateDeployConnectionResponse> {
+    return this.request<CreateDeployConnectionResponse>(
+      '/v1/deployments/connections',
+      {
+        method: 'POST',
+        body: JSON.stringify(data),
+      },
+    );
+  }
+
+  /**
+   * Updates an existing deployment connection (displayName, externalServiceId, apiToken, isEnabled)
+   */
+  async updateDeployConnection(
+    connectionId: string,
+    data: {
+      displayName?: string;
+      externalServiceId?: string | null;
+      apiToken?: string | null;
+      isEnabled?: boolean;
+    },
+  ): Promise<{ connection: DeployConnectionView }> {
+    return this.request<{ connection: DeployConnectionView }>(
+      `/v1/deployments/connections/${encodeURIComponent(connectionId)}`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify(data),
+      },
+    );
+  }
+
+  /**
+   * Reveals the decrypted webhook signing secret for a connection
+   */
+  async revealDeploySecret(
+    connectionId: string,
+  ): Promise<RevealDeploySecretResponse> {
+    return this.request<RevealDeploySecretResponse>(
+      `/v1/deployments/connections/${encodeURIComponent(connectionId)}/secret`,
+    );
+  }
+
+  /**
+   * Rotates a connection's webhook signing secret
+   */
+  async rotateDeploySecret(
+    connectionId: string,
+  ): Promise<RotateDeploySecretResponse> {
+    return this.request<RotateDeploySecretResponse>(
+      `/v1/deployments/connections/${encodeURIComponent(connectionId)}/rotate-secret`,
+      { method: 'POST', body: JSON.stringify({}) },
+    );
+  }
+
+  /**
+   * Syncs recent deployments from Render or Vercel using the project's encrypted API token
+   */
+  async syncDeployConnection(
+    connectionId: string,
+  ): Promise<SyncDeploymentsResponse> {
+    return this.request<SyncDeploymentsResponse>(
+      `/v1/deployments/connections/${encodeURIComponent(connectionId)}/sync`,
+      { method: 'POST', body: JSON.stringify({}) },
+    );
+  }
+
+  /**
+   * Triggers a simulated test deployment event for local verification
+   */
+  async testDeployConnection(
+    connectionId: string,
+  ): Promise<TestDeployConnectionResponse> {
+    return this.request<TestDeployConnectionResponse>(
+      `/v1/deployments/connections/${encodeURIComponent(connectionId)}/test`,
+      { method: 'POST', body: JSON.stringify({}) },
+    );
+  }
+
+  /**
+   * Deletes a deployment connection
+   */
+  async deleteDeployConnection(
+    connectionId: string,
+  ): Promise<{ deleted: boolean; id: string }> {
+    return this.request<{ deleted: boolean; id: string }>(
+      `/v1/deployments/connections/${encodeURIComponent(connectionId)}`,
+      { method: 'DELETE' },
+    );
+  }
+
+  // ==========================================
+  // 1-Click Vercel OAuth & Render Discovery APIs
+  // ==========================================
+
+  async getDeployIntegrationsStatus(
+    projectId?: string,
+  ): Promise<DeployIntegrationsStatus> {
+    const query = projectId ? `?projectId=${encodeURIComponent(projectId)}` : '';
+    return this.request<DeployIntegrationsStatus>(
+      `/v1/integrations/deployments/status${query}`,
+    );
+  }
+
+  async getVercelOAuthUrl(projectId?: string): Promise<{ url: string }> {
+    const query = projectId ? `?projectId=${encodeURIComponent(projectId)}` : '';
+    return this.request<{ url: string }>(
+      `/v1/integrations/deployments/vercel/oauth/url${query}`,
+    );
+  }
+
+  async connectVercelWithToken(
+    projectId: string,
+    token: string,
+  ): Promise<{ projectId: string; installation: any }> {
+    return this.request('/v1/integrations/deployments/vercel/connect-token', {
+      method: 'POST',
+      body: JSON.stringify({ projectId, token }),
+    });
+  }
+
+  async listVercelProjects(projectId: string): Promise<{
+    accountName: string;
+    projects: DiscoveredVercelProject[];
+  }> {
+    return this.request(
+      `/v1/integrations/deployments/vercel/projects?projectId=${encodeURIComponent(projectId)}`,
+    );
+  }
+
+  async linkVercelProject(
+    projectId: string,
+    vercelProjectId: string,
+    vercelProjectName: string,
+  ): Promise<SyncDeploymentsResponse> {
+    return this.request<SyncDeploymentsResponse>(
+      '/v1/integrations/deployments/vercel/link-project',
+      {
+        method: 'POST',
+        body: JSON.stringify({ projectId, vercelProjectId, vercelProjectName }),
+      },
+    );
+  }
+
+  async disconnectVercel(
+    projectId: string,
+  ): Promise<{ disconnected: boolean; projectId: string }> {
+    return this.request('/v1/integrations/deployments/vercel/disconnect', {
+      method: 'POST',
+      body: JSON.stringify({ projectId }),
+    });
+  }
+
+  async connectRenderAccount(
+    projectId: string,
+    apiKey: string,
+  ): Promise<{ projectId: string; installation: any }> {
+    return this.request('/v1/integrations/deployments/render/connect', {
+      method: 'POST',
+      body: JSON.stringify({ projectId, apiKey }),
+    });
+  }
+
+  async listRenderServices(projectId: string): Promise<{
+    accountName: string;
+    services: DiscoveredRenderService[];
+  }> {
+    return this.request(
+      `/v1/integrations/deployments/render/services?projectId=${encodeURIComponent(projectId)}`,
+    );
+  }
+
+  async linkRenderService(
+    projectId: string,
+    renderServiceId: string,
+    renderServiceName: string,
+  ): Promise<SyncDeploymentsResponse> {
+    return this.request<SyncDeploymentsResponse>(
+      '/v1/integrations/deployments/render/link-service',
+      {
+        method: 'POST',
+        body: JSON.stringify({ projectId, renderServiceId, renderServiceName }),
+      },
+    );
+  }
+
+  async disconnectRender(
+    projectId: string,
+  ): Promise<{ disconnected: boolean; projectId: string }> {
+    return this.request('/v1/integrations/deployments/render/disconnect', {
+      method: 'POST',
+      body: JSON.stringify({ projectId }),
+    });
   }
 }
 

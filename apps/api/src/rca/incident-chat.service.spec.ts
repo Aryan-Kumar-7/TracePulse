@@ -297,4 +297,40 @@ describe('IncidentChatService', () => {
     });
     expect(cleared).toEqual({ deletedCount: 2 });
   });
+
+  it('includes correlated suspect deployment context in system instruction and heuristic replies', async () => {
+    const deployIncident: any = {
+      ...baseIncident,
+      suspectDeploymentId: 'dep-1',
+      deployLagMinutes: 4,
+      suspectDeployment: {
+        id: 'dep-1',
+        provider: 'VERCEL',
+        externalDeployId: 'dpl_999',
+        serviceName: 'order-service',
+        environment: 'production',
+        status: 'READY',
+        branch: 'main',
+        commitSha: 'abcdef1234567890',
+        commitAuthor: 'aryan',
+        commitMessage: 'deploy prod',
+        deployUrl: 'https://order-service.vercel.app',
+        deployedAt: new Date('2026-12-12T05:56:00.000Z'),
+      },
+    };
+    mockPrisma.incident.findUnique.mockResolvedValueOnce(deployIncident);
+
+    const context = await service.loadIncidentContext(deployIncident);
+    const instruction = service.buildSystemInstruction(context);
+    expect(instruction).toContain('CORRELATED SUSPECT CLOUD DEPLOYMENT');
+    expect(instruction).toContain('Occurred 4m after VERCEL production deploy dpl_999');
+
+    const reply = await service.sendMessage(
+      'inc-1',
+      'user-1',
+      'Did a recent deploy cause this regression?',
+    );
+    expect(reply.assistantMessage.content).toContain('dpl_999');
+    expect(reply.assistantMessage.content).toContain('4m');
+  });
 });

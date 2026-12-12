@@ -23,6 +23,7 @@ import {
   Plus,
   Radio,
   RefreshCw,
+  Rocket,
   Search,
   Server,
   Settings,
@@ -155,6 +156,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     { label: 'System Overview', href: '/', icon: Activity },
     { label: 'Service Map', href: '/service-map', icon: Network },
     { label: 'Incident Center', href: '/incidents', icon: ShieldAlert },
+    { label: 'Deployments', href: '/deployments', icon: Rocket },
     { label: 'Trace Explorer', href: '/traces', icon: Layers },
   ];
 

@@ -158,6 +158,27 @@ export function formatSlackMessage(
     });
   }
 
+  if (event.suspectDeployment?.externalDeployId) {
+    const dep = event.suspectDeployment;
+    const lagText =
+      typeof dep.lagMinutes === 'number' ? `${dep.lagMinutes}m after ` : '';
+    const deployRef = dep.deployUrl
+      ? `<${dep.deployUrl}|\`${dep.externalDeployId}\`>`
+      : `\`${dep.externalDeployId}\``;
+    const branchText = dep.branch ? ` on \`${dep.branch}\`` : '';
+    const authorText = dep.commitAuthor ? ` by ${dep.commitAuthor}` : '';
+
+    blocks.push({
+      type: 'context',
+      elements: [
+        {
+          type: 'mrkdwn',
+          text: `*Suspect Deployment:* Occurred ${lagText}${dep.provider} ${dep.environment} deploy ${deployRef}${branchText}${authorText}`,
+        },
+      ],
+    });
+  }
+
   const actionElements: Record<string, any>[] = [];
   if (event.incidentUrl) {
     actionElements.push({

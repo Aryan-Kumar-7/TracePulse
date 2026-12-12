@@ -26,6 +26,20 @@ export interface DiagnosisContext {
     url: string;
     pushedAt?: string;
   };
+  suspectDeployment?: {
+    id: string;
+    provider: string;
+    externalDeployId: string;
+    serviceName: string;
+    environment: string;
+    status: string;
+    commitSha?: string | null;
+    commitMessage?: string | null;
+    commitAuthor?: string | null;
+    branch?: string | null;
+    deployUrl?: string | null;
+    lagMinutes?: number | null;
+  };
 }
 
 @Injectable()
@@ -65,6 +79,9 @@ export class AiDiagnosisService {
       criticalPath.dbStatement ? `- Database Query / Statement: \`${criticalPath.dbStatement}\`` : null,
       context.suspectCommit
         ? `- Suspect Git Commit: \`${context.suspectCommit.sha.slice(0, 7)}\` ("${context.suspectCommit.message}") by @${context.suspectCommit.author} (${context.suspectCommit.url})`
+        : null,
+      context.suspectDeployment
+        ? `- Suspect Cloud Deployment: Occurred ${context.suspectDeployment.lagMinutes ?? 0}m after ${context.suspectDeployment.provider} ${context.suspectDeployment.environment} deploy \`${context.suspectDeployment.externalDeployId}\` (${context.suspectDeployment.serviceName}, status: ${context.suspectDeployment.status})${context.suspectDeployment.branch ? ` on branch \`${context.suspectDeployment.branch}\`` : ''}${context.suspectDeployment.commitAuthor ? ` by @${context.suspectDeployment.commitAuthor}` : ''}${context.suspectDeployment.commitSha ? ` (commit \`${context.suspectDeployment.commitSha.slice(0, 7)}\`)` : ''}`
         : null,
       criticalPath.path.length > 0
         ? `- Failure Propagation Path: ${criticalPath.path.map((s) => `\`${s.serviceName}\` (${s.name})`).join(' ➔ ')}`
@@ -312,7 +329,11 @@ Because the calling service (\`${criticalPath.path[criticalPath.path.length - 2]
 ${executiveSummary}
 
 ## Failing Service & Endpoint/Query
-${failingSection}
+${failingSection}${
+      context.suspectDeployment
+        ? `\n- **Suspect Deployment:** Occurred ${context.suspectDeployment.lagMinutes ?? 0}m after ${context.suspectDeployment.provider} ${context.suspectDeployment.environment} deploy \`${context.suspectDeployment.externalDeployId}\`${context.suspectDeployment.branch ? ` on branch \`${context.suspectDeployment.branch}\`` : ''}${context.suspectDeployment.commitAuthor ? ` by @${context.suspectDeployment.commitAuthor}` : ''}`
+        : ''
+    }
 
 ## Root Cause Analysis
 ${rcaSection}

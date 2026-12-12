@@ -17,6 +17,7 @@ async function bootstrap() {
     new FastifyAdapter({
       bodyLimit: 10 * 1024 * 1024, // 10MB payload limit for high-volume trace batches
     }),
+    { rawBody: true },
   );
 
   const configService = app.get(ConfigService);

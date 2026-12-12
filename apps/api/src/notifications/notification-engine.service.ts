@@ -76,6 +76,16 @@ export type AlertableIncident = Pick<
 > & {
   severity?: AlertSeverity | null;
   slackMessageRefs?: unknown;
+  deployLagMinutes?: number | null;
+  suspectDeployment?: {
+    provider: string;
+    externalDeployId: string;
+    serviceName: string;
+    environment: string;
+    branch?: string | null;
+    commitAuthor?: string | null;
+    deployUrl?: string | null;
+  } | null;
   project?: { id?: string; name?: string | null } | null;
 };
 
@@ -821,6 +831,18 @@ export class NotificationEngineService {
             message: incident.suspectCommitMessage,
             author: incident.suspectCommitAuthor,
             url: incident.suspectCommitUrl,
+          }
+        : null,
+      suspectDeployment: incident.suspectDeployment
+        ? {
+            provider: incident.suspectDeployment.provider,
+            externalDeployId: incident.suspectDeployment.externalDeployId,
+            serviceName: incident.suspectDeployment.serviceName,
+            environment: incident.suspectDeployment.environment,
+            branch: incident.suspectDeployment.branch,
+            commitAuthor: incident.suspectDeployment.commitAuthor,
+            deployUrl: incident.suspectDeployment.deployUrl,
+            lagMinutes: incident.deployLagMinutes ?? null,
           }
         : null,
       incidentUrl: `${webAppUrl}/incidents?id=${encodeURIComponent(incident.id)}`,
