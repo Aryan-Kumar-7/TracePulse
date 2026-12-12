@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import configuration from './config/configuration';
+import { CommonModule } from './common/common.module';
 import { RedisModule } from './redis/redis.module';
 import { ClickHouseModule } from './clickhouse/clickhouse.module';
 import { PrismaModule } from './prisma/prisma.module';
@@ -28,6 +29,7 @@ import { DeploymentsModule } from './deployments/deployments.module';
     RedisModule,
     ClickHouseModule,
     PrismaModule,
+    CommonModule,
     AuthModule,
     ProjectsModule,
     UsersModule,

@@ -22,6 +22,7 @@ import { NotificationEngineService } from '../notifications/notification-engine.
 import { SlackOAuthMode, SlackOAuthService } from './slack-oauth.service';
 import { CreateSlackChannelDto } from './dto/create-slack-channel.dto';
 import { UpdateSlackChannelDto } from './dto/update-slack-channel.dto';
+import { DisconnectSlackDto } from './dto/disconnect-slack.dto';
 import { validateSlackWebhookUrl } from './slack-webhook.validator';
 
 @Controller(['integrations/slack', 'v1/integrations/slack'])
@@ -138,7 +139,7 @@ export class SlackIntegrationsController {
   @HttpCode(HttpStatus.OK)
   async disconnect(
     @CurrentUser() user: any,
-    @Body() body: { projectId: string },
+    @Body() body: DisconnectSlackDto,
   ) {
     if (!body?.projectId) {
       throw new BadRequestException('projectId is required.');

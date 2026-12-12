@@ -1,9 +1,9 @@
 import {
   BadRequestException,
-  ForbiddenException,
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
   UnauthorizedException,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -11,12 +11,9 @@ import { NotificationChannelType } from '@prisma/client';
 import * as crypto from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { RedisService } from '../redis/redis.service';
-import { DEV_DEFAULT_JWT_SECRET } from '../config/auth.config';
+import { CryptoService } from '../common/crypto.service';
+import { ProjectAuthorizationService } from '../common/project-authorization.service';
 import { NotificationEngineService } from '../notifications/notification-engine.service';
-import {
-  decryptWebhookUrl,
-  encryptWebhookUrl,
-} from '../notifications/webhook-crypto.util';
 import { validateSlackWebhookUrl } from './slack-webhook.validator';
 
 const SLACK_OAUTH_STATE_PREFIX = 'slack:oauth:state:';
@@ -44,13 +41,20 @@ export interface SlackWorkspaceChannel {
 @Injectable()
 export class SlackOAuthService {
   private readonly logger = new Logger(SlackOAuthService.name);
+  private readonly cryptoService: CryptoService;
+  private readonly projectAuth: ProjectAuthorizationService;
 
   constructor(
     private readonly configService: ConfigService,
     private readonly prisma: PrismaService,
     private readonly redisService: RedisService,
     private readonly notificationEngine: NotificationEngineService,
-  ) {}
+    @Optional() cryptoService?: CryptoService,
+    @Optional() projectAuth?: ProjectAuthorizationService,
+  ) {
+    this.cryptoService = cryptoService ?? new CryptoService(this.configService);
+    this.projectAuth = projectAuth ?? new ProjectAuthorizationService(this.prisma);
+  }
 
   private getClientId(): string | undefined {
     return (
@@ -77,20 +81,7 @@ export class SlackOAuthService {
   }
 
   getFrontendUrl(): string {
-    const raw =
-      this.configService?.get<string>('auth.frontendUrl')?.trim() ||
-      process.env.FRONTEND_URL?.trim() ||
-      process.env.WEB_APP_URL?.trim() ||
-      'http://localhost:3000';
-    return raw.replace(/\/+$/, '');
-  }
-
-  private getStateSigningSecret(): string {
-    return (
-      this.configService?.get<string>('auth.jwtSecret')?.trim() ||
-      process.env.JWT_SECRET?.trim() ||
-      DEV_DEFAULT_JWT_SECRET
-    );
+    return this.cryptoService.getFrontendUrl();
   }
 
   isOAuthConfigured(): boolean {
@@ -124,32 +115,11 @@ export class SlackOAuthService {
   }
 
   private signNonce(nonce: string): string {
-    return crypto
-      .createHmac('sha256', this.getStateSigningSecret())
-      .update(nonce, 'utf8')
-      .digest('hex');
+    return this.cryptoService.signNonce(nonce);
   }
 
   private verifySignedState(state: string): string {
-    const parts = state.split('.');
-    if (parts.length !== 2 || !parts[0] || !parts[1]) {
-      throw new UnauthorizedException('Malformed Slack OAuth state parameter.');
-    }
-
-    const [nonce, providedSig] = parts;
-    const expectedSig = this.signNonce(nonce);
-
-    const providedBuf = Buffer.from(providedSig, 'utf8');
-    const expectedBuf = Buffer.from(expectedSig, 'utf8');
-
-    if (
-      providedBuf.length !== expectedBuf.length ||
-      !crypto.timingSafeEqual(providedBuf, expectedBuf)
-    ) {
-      throw new UnauthorizedException('Invalid Slack OAuth state signature.');
-    }
-
-    return nonce;
+    return this.cryptoService.verifySignedState(state, 'Slack');
   }
 
   /**
@@ -257,19 +227,11 @@ export class SlackOAuthService {
     const mode: SlackOAuthMode =
       parsedState.mode === 'webhook' ? 'webhook' : 'bot';
 
-    const project = await this.prisma.project.findUnique({
-      where: { id: parsedState.projectId },
-      select: { id: true, ownerId: true },
-    });
-
-    if (!project) {
-      throw new NotFoundException('Target project no longer exists.');
-    }
-    if (project.ownerId !== parsedState.userId) {
-      throw new ForbiddenException(
-        'You do not have permission to connect Slack to this project.',
-      );
-    }
+    const project = await this.projectAuth.verifyProjectOwnership(
+      parsedState.projectId,
+      parsedState.userId,
+      'You do not have permission to connect Slack to this project.',
+    );
 
     const formBody = new URLSearchParams({
       client_id: this.getClientId()!,
@@ -352,10 +314,7 @@ export class SlackOAuthService {
       );
     }
 
-    const encryptedBotToken = encryptWebhookUrl(
-      data.access_token,
-      this.notificationEngine.getEncryptionSecret(),
-    );
+    const encryptedBotToken = this.cryptoService.encrypt(data.access_token);
 
     const installation = await this.prisma.slackInstallation.upsert({
       where: { teamId },
@@ -471,9 +430,8 @@ export class SlackOAuthService {
       );
     }
 
-    const botToken = decryptWebhookUrl(
+    const botToken = this.cryptoService.decrypt(
       project.slackInstallation.botToken,
-      this.notificationEngine.getEncryptionSecret(),
     );
 
     const params = new URLSearchParams({

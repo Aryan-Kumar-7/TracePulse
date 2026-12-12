@@ -8,46 +8,33 @@ import {
   Param,
   Query,
   NotFoundException,
-  ForbiddenException,
   HttpCode,
   HttpStatus,
+  Optional,
   UseGuards,
 } from '@nestjs/common';
-import { Transform } from 'class-transformer';
-import { IsEnum, IsNotEmpty, IsString, MaxLength } from 'class-validator';
 import { PrismaService } from '../prisma/prisma.service';
+import { ProjectAuthorizationService } from '../common/project-authorization.service';
 import { RcaService } from './rca.service';
-import {
-  IncidentChatService,
-  MAX_CHAT_MESSAGE_LENGTH,
-} from './incident-chat.service';
+import { IncidentChatService } from './incident-chat.service';
 import { IncidentStatus } from '@prisma/client';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
-
-class UpdateIncidentStatusDto {
-  @IsEnum(IncidentStatus)
-  status!: IncidentStatus;
-}
-
-class SendChatMessageDto {
-  @IsString()
-  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
-  @IsNotEmpty({ message: 'Message cannot be empty.' })
-  @MaxLength(MAX_CHAT_MESSAGE_LENGTH, {
-    message: `Message cannot exceed ${MAX_CHAT_MESSAGE_LENGTH} characters.`,
-  })
-  message!: string;
-}
+import { SendChatMessageDto, UpdateIncidentStatusDto } from './dto/incidents.dto';
 
 @Controller(['incidents', 'v1/incidents'])
 @UseGuards(JwtAuthGuard)
 export class IncidentsController {
+  private readonly projectAuth: ProjectAuthorizationService;
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly rcaService: RcaService,
     private readonly incidentChatService: IncidentChatService,
-  ) {}
+    @Optional() projectAuth?: ProjectAuthorizationService,
+  ) {
+    this.projectAuth = projectAuth ?? new ProjectAuthorizationService(this.prisma);
+  }
 
   /**
    * Verifies that an incident exists and belongs to a project owned by the user.
@@ -67,11 +54,11 @@ export class IncidentsController {
       throw new NotFoundException(`Incident with ID "${incidentId}" was not found.`);
     }
 
-    if (incident.project?.ownerId !== userId) {
-      throw new ForbiddenException(
-        'You do not have permission to access this incident.',
-      );
-    }
+    this.projectAuth.assertOwner(
+      incident.project?.ownerId,
+      userId,
+      'You do not have permission to access this incident.',
+    );
 
     return incident;
   }
@@ -90,20 +77,11 @@ export class IncidentsController {
     const where: any = {};
 
     if (projectId) {
-      const project = await this.prisma.project.findUnique({
-        where: { id: projectId },
-        select: { id: true, ownerId: true },
-      });
-
-      if (!project) {
-        throw new NotFoundException(`Project with ID "${projectId}" not found.`);
-      }
-
-      if (project.ownerId !== user.id) {
-        throw new ForbiddenException(
-          'You do not have permission to view incidents for this project.',
-        );
-      }
+      await this.projectAuth.verifyProjectOwnership(
+        projectId,
+        user.id,
+        'You do not have permission to view incidents for this project.',
+      );
 
       where.projectId = projectId;
     } else {

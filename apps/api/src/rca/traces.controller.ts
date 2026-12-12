@@ -1,19 +1,24 @@
-import { Controller, Get, Param, Query, UseGuards } from '@nestjs/common';
+import { Controller, Get, Optional, Param, Query, UseGuards } from '@nestjs/common';
 import { SpanTreeService } from './span-tree.service';
 import { RcaService } from './rca.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { ProjectAuthorizationService } from '../common/project-authorization.service';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
-import { resolveUserProjectScope } from './project-scope.helper';
 
 @Controller(['traces', 'v1/traces-view'])
 @UseGuards(JwtAuthGuard)
 export class TracesController {
+  private readonly projectAuth: ProjectAuthorizationService;
+
   constructor(
     private readonly spanTreeService: SpanTreeService,
     private readonly rcaService: RcaService,
     private readonly prisma: PrismaService,
-  ) {}
+    @Optional() projectAuth?: ProjectAuthorizationService,
+  ) {
+    this.projectAuth = projectAuth ?? new ProjectAuthorizationService(this.prisma);
+  }
 
   /**
    * Returns a list of recently ingested traces scoped to the user's project(s).
@@ -24,7 +29,7 @@ export class TracesController {
     @Query('limit') limit?: string,
     @Query('projectId') projectId?: string,
   ) {
-    const scope = await resolveUserProjectScope(this.prisma, user.id, projectId);
+    const scope = await this.projectAuth.resolveUserProjectScope(user.id, projectId);
     const take = limit ? parseInt(limit, 10) : 20;
     return this.spanTreeService.getRecentTraces(take, scope);
   }
@@ -47,7 +52,7 @@ export class TracesController {
     @Query('offset') offset?: string,
     @Query('cursor') cursor?: string,
   ) {
-    const scope = await resolveUserProjectScope(this.prisma, user.id, projectId);
+    const scope = await this.projectAuth.resolveUserProjectScope(user.id, projectId);
 
     const parsedMinDuration =
       minDurationMs !== undefined && minDurationMs !== ''
@@ -89,7 +94,7 @@ export class TracesController {
     @Param('traceId') traceId: string,
     @Query('projectId') projectId?: string,
   ) {
-    const scope = await resolveUserProjectScope(this.prisma, user.id, projectId);
+    const scope = await this.projectAuth.resolveUserProjectScope(user.id, projectId);
     const spans = await this.spanTreeService.getTraceSpans(traceId, scope);
     const tree = this.spanTreeService.buildSpanTree(spans);
     const criticalPath = this.spanTreeService.extractCriticalFailurePath(tree);
@@ -118,7 +123,7 @@ export class TracesController {
     @Query('serviceName') serviceName?: string,
     @Query('projectId') projectId?: string,
   ) {
-    const scope = await resolveUserProjectScope(this.prisma, user.id, projectId);
+    const scope = await this.projectAuth.resolveUserProjectScope(user.id, projectId);
     return this.rcaService.diagnoseTrace(traceId, serviceName, scope);
   }
 }

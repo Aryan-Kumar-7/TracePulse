@@ -76,6 +76,7 @@ describe('DeployIntegrationsService & DeployIntegrationsController', () => {
         'http://localhost:4000/v1/integrations/deployments/vercel/oauth/callback',
       'auth.jwtSecret': 'test-jwt-secret-32-chars-minimum-1234',
       'auth.frontendUrl': 'http://localhost:3000',
+      NOTIFICATION_ENCRYPTION_KEY: 'test-encryption-secret',
     });
 
     service = new DeployIntegrationsService(
@@ -299,6 +300,7 @@ describe('DeployIntegrationsService & DeployIntegrationsController', () => {
         'http://localhost:4000/v1/integrations/deployments/vercel/oauth/callback',
       'auth.jwtSecret': 'test-jwt-secret-32-chars-minimum-1234',
       'auth.frontendUrl': 'http://localhost:3000',
+      NOTIFICATION_ENCRYPTION_KEY: 'test-encryption-secret',
     });
 
     const appService = new DeployIntegrationsService(

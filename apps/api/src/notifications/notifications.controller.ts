@@ -12,13 +12,14 @@ import {
 } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
-import { NotificationEngineService } from './notification-engine.service';
+import { InAppNotificationsService } from './in-app-notifications.service';
+import { MarkAllReadDto } from './dto/mark-all-read.dto';
 
 @Controller(['notifications', 'v1/notifications'])
 @UseGuards(JwtAuthGuard)
 export class NotificationsController {
   constructor(
-    private readonly notificationEngine: NotificationEngineService,
+    private readonly inAppNotifications: InAppNotificationsService,
   ) {}
 
   /**
@@ -32,7 +33,7 @@ export class NotificationsController {
     @Query('limit') limit?: string,
   ) {
     const parsedLimit = limit ? parseInt(limit, 10) : 30;
-    return this.notificationEngine.listInAppNotifications(
+    return this.inAppNotifications.listInAppNotifications(
       user.id,
       projectId,
       unreadOnly === 'true',
@@ -45,7 +46,7 @@ export class NotificationsController {
    */
   @Patch(':id/read')
   async markAsRead(@CurrentUser() user: any, @Param('id') id: string) {
-    return this.notificationEngine.markInAppNotificationRead(id, user.id);
+    return this.inAppNotifications.markInAppNotificationRead(id, user.id);
   }
 
   /**
@@ -56,9 +57,9 @@ export class NotificationsController {
   async markAllAsRead(
     @CurrentUser() user: any,
     @Query('projectId') queryProjectId?: string,
-    @Body() body?: { projectId?: string },
+    @Body() body?: MarkAllReadDto,
   ) {
-    return this.notificationEngine.markAllInAppNotificationsRead(
+    return this.inAppNotifications.markAllInAppNotificationsRead(
       user.id,
       queryProjectId || body?.projectId,
     );

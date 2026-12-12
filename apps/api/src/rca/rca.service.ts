@@ -1,18 +1,16 @@
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
-import { ClickHouseService } from '../clickhouse/clickhouse.service';
 import { SpanTreeService } from './span-tree.service';
-import {
-  buildClickHouseProjectScopeSql,
-  ClickHouseProjectScope,
-} from './trace-search-query';
+import { ClickHouseProjectScope } from './trace-search-query';
 import { AiDiagnosisService } from './ai-diagnosis.service';
 import { GithubService } from '../github/github.service';
 import { GithubAppService } from '../github/github-app.service';
+import { resolveProjectGithubContext } from '../github/github-context.util';
 import { GithubTargetContext } from '../github/github.types';
 import { NotificationEngineService } from '../notifications/notification-engine.service';
 import { Incident, IncidentStatus, Deployment } from '@prisma/client';
 import { DiagnosisResult, SpanTree, CriticalFailurePath } from '@tracepulse/shared';
+import { formatIncidentGithubIssue } from './incident-issue.formatter';
 
 export interface StandaloneTraceDiagnosis {
   traceId: string;
@@ -28,7 +26,7 @@ export class RcaService {
 
   constructor(
     private readonly prisma: PrismaService,
-    private readonly clickhouseService: ClickHouseService,
+    private readonly _clickhouseService: any,
     private readonly spanTreeService: SpanTreeService,
     private readonly aiDiagnosisService: AiDiagnosisService,
     private readonly githubService: GithubService,
@@ -36,41 +34,16 @@ export class RcaService {
     private readonly notificationEngine: NotificationEngineService,
   ) {}
 
-  /**
-   * Resolves the active GitHub target context (token, owner, repo) for a project.
-   * If the project has a 1-Click GitHub App installation, mints an ephemeral installation token.
-   * Otherwise, falls back to the static environment configuration (PAT).
-   */
   private async resolveGithubTargetContext(project?: {
     githubInstallationId?: number | null;
     githubRepoOwner?: string | null;
     githubRepoName?: string | null;
     githubDefaultBranch?: string | null;
   } | null): Promise<GithubTargetContext> {
-    const branch = project?.githubDefaultBranch || 'main';
-    if (project?.githubInstallationId && this.githubAppService.isAppConfigured()) {
-      try {
-        const token = await this.githubAppService.getInstallationAccessToken(
-          project.githubInstallationId,
-        );
-        return {
-          token,
-          owner: project.githubRepoOwner || undefined,
-          repo: project.githubRepoName || undefined,
-          branch,
-        };
-      } catch (err: any) {
-        this.logger.warn(
-          `Failed to mint GitHub App installation token for installation ${project.githubInstallationId}: ${err?.message || err}. Falling back to default credentials.`,
-        );
-      }
-    }
-
-    return {
-      owner: project?.githubRepoOwner || undefined,
-      repo: project?.githubRepoName || undefined,
-      branch,
-    };
+    return resolveProjectGithubContext(this.githubAppService, project, {
+      swallowTokenError: true,
+      logger: this.logger,
+    });
   }
 
   /**
@@ -251,7 +224,7 @@ export class RcaService {
 
     // If no traceId on incident record, sample the most recent error trace from ClickHouse for this service & project
     if (!traceId) {
-      traceId = await this.findRecentErrorTraceForService(
+      traceId = await this.spanTreeService.findRecentErrorTraceForService(
         incident.serviceName,
         incident.projectId,
       );
@@ -497,64 +470,10 @@ Traffic volume or error rate spiked beyond safe operating bounds. ClickHouse rec
     }
 
     const webAppUrl = process.env.WEB_APP_URL || 'http://localhost:3000';
-    const traceDeepLink = incident.traceId
-      ? `${webAppUrl}/traces?traceId=${incident.traceId}`
-      : null;
-
-    const cleanSummary = incident.summary
-      ? incident.summary.replace(/^#+\s*/, '').split('\n')[0].trim().slice(0, 100)
-      : 'Telemetry Anomaly';
-
-    const title = `[TracePulse Incident] ${incident.serviceName}: ${cleanSummary}`;
-
-    let body = `# 🚨 TracePulse Automated Incident Report\n\n`;
-    body += `| Attribute | Value |\n`;
-    body += `| :--- | :--- |\n`;
-    body += `| **Service** | \`${incident.serviceName}\` |\n`;
-    body += `| **Incident ID** | \`${incident.id}\` |\n`;
-    body += `| **Status** | \`${incident.status}\` |\n`;
-    body += `| **Detected At** | ${incident.createdAt.toISOString()} |\n`;
-    body += `| **Error Rate** | **${incident.errorRate}%** |\n`;
-    body += `| **P99 Latency** | **${incident.p99LatencyMs}ms** |\n\n`;
-
-    if (incident.suspectCommitSha) {
-      const targetBranch = incident.project?.githubDefaultBranch || 'main';
-      body += `### 🔍 Correlated Suspect Commit\n`;
-      body += `*Pushed to \`${targetBranch}\` in the 60-minute window prior to incident breach:*\n`;
-      body += `- **Commit:** [\`${incident.suspectCommitSha.slice(0, 7)}\`](${incident.suspectCommitUrl})\n`;
-      body += `- **Author:** ${incident.suspectCommitAuthor || 'Unknown'}\n`;
-      body += `- **Message:** "${incident.suspectCommitMessage || 'No commit message'}"\n\n`;
-    }
-
-    if (incident.suspectDeployment) {
-      const dep = incident.suspectDeployment;
-      body += `### 🚀 Correlated Suspect Deployment\n`;
-      body += `*Occurred ${incident.deployLagMinutes ?? 0}m after ${dep.provider} ${dep.environment} deploy \`${dep.externalDeployId}\`:*\n`;
-      body += `- **Service:** \`${dep.serviceName}\` (${dep.status})\n`;
-      if (dep.branch) body += `- **Branch:** \`${dep.branch}\`\n`;
-      if (dep.commitAuthor) body += `- **Triggered By:** ${dep.commitAuthor}\n`;
-      if (dep.deployUrl) body += `- **Deploy URL:** ${dep.deployUrl}\n`;
-      body += `\n`;
-    }
-
-    if (traceDeepLink) {
-      body += `### 🔗 Distributed Trace Waterfall\n`;
-      body += `Direct access to reconstructed span hierarchy and bottleneck analysis:\n`;
-      body += `👉 **[Inspect Trace in TracePulse](${traceDeepLink})** (Trace ID: \`${incident.traceId}\`)\n\n`;
-    }
-
-    body += `### 🧠 AI Root Cause Analysis & Actionable Remediation\n\n`;
-    body += incident.rootCauseMarkdown
-      ? incident.rootCauseMarkdown
-      : `*AI diagnosis pending or in progress.*\n`;
-
-    body += `\n\n---\n*Automated incident report generated by TracePulse APM.*`;
-
-    const labels = [
-      'incident',
-      'tracepulse',
-      `service:${incident.serviceName}`,
-    ];
+    const { title, body, labels } = formatIncidentGithubIssue(
+      incident,
+      webAppUrl,
+    );
 
     const issue = await this.githubService.createIssue(
       {
@@ -634,47 +553,5 @@ Traffic volume or error rate spiked beyond safe operating bounds. ClickHouse rec
     }
 
     return updated;
-  }
-
-  /**
-   * Queries ClickHouse for the most recent error trace belonging to a given service (and optional project).
-   */
-  private async findRecentErrorTraceForService(
-    serviceName: string,
-    projectId?: string,
-  ): Promise<string | null> {
-    const queryParams: Record<string, unknown> = { serviceName };
-    const projectFilterSql = projectId
-      ? buildClickHouseProjectScopeSql(
-          { projectIds: [projectId], includeLegacyDefault: false },
-          queryParams,
-          'rcaErr',
-        )
-      : '';
-
-    const query = `
-      SELECT trace_id
-      FROM default.spans
-      WHERE service_name = {serviceName:String}
-        AND status_code = 'ERROR'
-        ${projectFilterSql}
-      ORDER BY start_time DESC
-      LIMIT 1
-    `;
-
-    try {
-      const res = await this.clickhouseService.getClient().query({
-        query,
-        query_params: queryParams,
-        format: 'JSONEachRow',
-      });
-      const rows = (await res.json()) as Array<{ trace_id: string }>;
-      return rows[0]?.trace_id || null;
-    } catch (err: any) {
-      this.logger.error(
-        `Failed to find error trace for service ${serviceName}: ${err?.message || err}`,
-      );
-      return null;
-    }
   }
 }

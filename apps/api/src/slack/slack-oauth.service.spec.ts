@@ -21,6 +21,7 @@ describe('SlackOAuthService', () => {
             'https://demo.ngrok-free.app/v1/integrations/slack/oauth/callback',
           'auth.frontendUrl': 'http://localhost:3000',
           'auth.jwtSecret': 'unit-test-signing-secret-32-chars!!',
+          NOTIFICATION_ENCRYPTION_KEY: 'unit-test-encryption-secret-32-chars',
         };
         return map[key];
       }),

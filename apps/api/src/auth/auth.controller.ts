@@ -18,6 +18,7 @@ import { FastifyReply, FastifyRequest } from 'fastify';
 import { AuthService, GithubOAuthException } from './auth.service';
 import { RegisterDto } from './dto/register.dto';
 import { LoginDto } from './dto/login.dto';
+import { GithubTokenDto } from './dto/github-token.dto';
 import { JwtAuthGuard } from './jwt-auth.guard';
 import { CurrentUser } from './current-user.decorator';
 
@@ -208,11 +209,11 @@ export class AuthController {
   @Post('github/token')
   @HttpCode(HttpStatus.OK)
   async verifyGithubToken(
-    @Body('token') token: string,
+    @Body() dto: GithubTokenDto,
     @Res({ passthrough: true }) reply: FastifyReply,
   ) {
     const { token: sessionToken, user, project } =
-      await this.authService.verifyAndLoginWithGithubToken(token);
+      await this.authService.verifyAndLoginWithGithubToken(dto.token);
     setSessionCookie(reply, sessionToken, this.authService.getSessionCookieOptions());
     return { token: sessionToken, user, project };
   }
@@ -225,9 +226,9 @@ export class AuthController {
   @HttpCode(HttpStatus.OK)
   async linkGithubAccount(
     @CurrentUser('id') userId: string,
-    @Body('token') token: string,
+    @Body() dto: GithubTokenDto,
   ) {
-    const user = await this.authService.linkGithubTokenToUser(userId, token);
+    const user = await this.authService.linkGithubTokenToUser(userId, dto.token);
     return { user, message: 'GitHub account linked successfully.' };
   }
 

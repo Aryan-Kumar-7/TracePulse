@@ -4,13 +4,13 @@ import {
   Injectable,
   UnauthorizedException,
 } from '@nestjs/common';
-import { AuthService } from './auth.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { TokenService } from './token.service';
 
 @Injectable()
 export class JwtAuthGuard implements CanActivate {
   constructor(
-    private readonly authService: AuthService,
+    private readonly tokenService: TokenService,
     private readonly prisma: PrismaService,
   ) {}
 
@@ -25,7 +25,7 @@ export class JwtAuthGuard implements CanActivate {
     }
 
     try {
-      const payload = this.authService.verifyToken(token);
+      const payload = this.tokenService.verifyToken(token);
       const user = await this.prisma.user.findUnique({
         where: { id: payload.sub },
         include: {

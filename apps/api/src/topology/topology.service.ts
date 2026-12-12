@@ -1,11 +1,11 @@
 import {
-  ForbiddenException,
   Injectable,
   Logger,
-  NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { ServiceMapResponse, TopologyWindowMinutes } from '@tracepulse/shared';
 import { ClickHouseService } from '../clickhouse/clickhouse.service';
+import { ProjectAuthorizationService } from '../common/project-authorization.service';
 import { PrismaService } from '../prisma/prisma.service';
 import {
   buildServiceTopologyGraph,
@@ -30,11 +30,15 @@ export function normalizeTopologyWindow(minutes?: number): TopologyWindowMinutes
 @Injectable()
 export class TopologyService {
   private readonly logger = new Logger(TopologyService.name);
+  private readonly projectAuth: ProjectAuthorizationService;
 
   constructor(
     private readonly clickhouseService: ClickHouseService,
     private readonly prisma: PrismaService,
-  ) {}
+    @Optional() projectAuth?: ProjectAuthorizationService,
+  ) {
+    this.projectAuth = projectAuth ?? new ProjectAuthorizationService(this.prisma);
+  }
 
   async getServiceMap(params: {
     userId: string;
@@ -143,22 +147,11 @@ export class TopologyService {
     isPrimaryProject: boolean;
   }> {
     if (requestedProjectId) {
-      const project = await this.prisma.project.findUnique({
-        where: { id: requestedProjectId },
-        select: { id: true, slug: true, ownerId: true },
-      });
-
-      if (!project) {
-        throw new NotFoundException(
-          `Project with ID "${requestedProjectId}" not found.`,
-        );
-      }
-
-      if (project.ownerId !== userId) {
-        throw new ForbiddenException(
-          'You do not have permission to view topology for this project.',
-        );
-      }
+      const project = await this.projectAuth.verifyProjectOwnership(
+        requestedProjectId,
+        userId,
+        'You do not have permission to view topology for this project.',
+      );
 
       // Allow legacy untagged ClickHouse spans if this is the user's primary/oldest project
       const oldestProject = await this.prisma.project.findFirst({

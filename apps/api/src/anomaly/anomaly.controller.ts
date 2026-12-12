@@ -1,17 +1,22 @@
-import { Controller, Get, Post, Query, UseGuards } from '@nestjs/common';
+import { Controller, Get, Optional, Post, Query, UseGuards } from '@nestjs/common';
 import { AnomalyDetectorService } from './anomaly-detector.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { ProjectAuthorizationService } from '../common/project-authorization.service';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
-import { resolveUserProjectScope } from '../rca/project-scope.helper';
 
 @Controller(['v1', 'anomalies', 'v1/anomalies'])
 @UseGuards(JwtAuthGuard)
 export class AnomalyController {
+  private readonly projectAuth: ProjectAuthorizationService;
+
   constructor(
     private readonly anomalyService: AnomalyDetectorService,
     private readonly prisma: PrismaService,
-  ) {}
+    @Optional() projectAuth?: ProjectAuthorizationService,
+  ) {
+    this.projectAuth = projectAuth ?? new ProjectAuthorizationService(this.prisma);
+  }
 
   /**
    * Triggers an immediate moving-window anomaly check against ClickHouse for an owned project.
@@ -21,7 +26,7 @@ export class AnomalyController {
     @CurrentUser() user: any,
     @Query('projectId') projectId?: string,
   ) {
-    const scope = await resolveUserProjectScope(this.prisma, user.id, projectId);
+    const scope = await this.projectAuth.resolveUserProjectScope(user.id, projectId);
     const targetProjectId = projectId?.trim() || scope.projectIds[0];
     if (!targetProjectId) {
       return { evaluatedServices: 0, anomaliesBreached: 0, incidents: [] };
@@ -39,7 +44,7 @@ export class AnomalyController {
     @Query('minutes') minutes?: string,
     @Query('projectId') projectId?: string,
   ) {
-    const scope = await resolveUserProjectScope(this.prisma, user.id, projectId);
+    const scope = await this.projectAuth.resolveUserProjectScope(user.id, projectId);
     const windowMinutes = minutes ? parseInt(minutes, 10) : 5;
     return this.anomalyService.queryMovingWindowMetrics(windowMinutes, scope);
   }

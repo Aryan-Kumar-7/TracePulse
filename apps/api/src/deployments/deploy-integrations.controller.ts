@@ -15,6 +15,13 @@ import { FastifyReply } from 'fastify';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { DeployIntegrationsService } from './deploy-integrations.service';
+import {
+  ConnectRenderDto,
+  ConnectVercelTokenDto,
+  LinkRenderServiceDto,
+  LinkVercelProjectDto,
+  ProjectIdBodyDto,
+} from './dto/deploy-integrations.dto';
 
 @Controller('v1/integrations/deployments')
 export class DeployIntegrationsController {
@@ -113,7 +120,7 @@ export class DeployIntegrationsController {
   @HttpCode(HttpStatus.OK)
   async connectVercelWithToken(
     @CurrentUser() user: any,
-    @Body() body: { projectId: string; token: string },
+    @Body() body: ConnectVercelTokenDto,
   ) {
     if (!body?.projectId || !body?.token) {
       throw new BadRequestException('projectId and token are required.');
@@ -148,12 +155,7 @@ export class DeployIntegrationsController {
   @HttpCode(HttpStatus.OK)
   async linkVercelProject(
     @CurrentUser() user: any,
-    @Body()
-    body: {
-      projectId: string;
-      vercelProjectId: string;
-      vercelProjectName: string;
-    },
+    @Body() body: LinkVercelProjectDto,
   ) {
     if (!body?.projectId || !body?.vercelProjectId || !body?.vercelProjectName) {
       throw new BadRequestException(
@@ -176,7 +178,7 @@ export class DeployIntegrationsController {
   @HttpCode(HttpStatus.OK)
   async disconnectVercel(
     @CurrentUser() user: any,
-    @Body() body: { projectId: string },
+    @Body() body: ProjectIdBodyDto,
   ) {
     if (!body?.projectId) {
       throw new BadRequestException('projectId is required.');
@@ -195,7 +197,7 @@ export class DeployIntegrationsController {
   @HttpCode(HttpStatus.OK)
   async connectRender(
     @CurrentUser() user: any,
-    @Body() body: { projectId: string; apiKey: string },
+    @Body() body: ConnectRenderDto,
   ) {
     if (!body?.projectId || !body?.apiKey) {
       throw new BadRequestException('projectId and apiKey are required.');
@@ -230,12 +232,7 @@ export class DeployIntegrationsController {
   @HttpCode(HttpStatus.OK)
   async linkRenderService(
     @CurrentUser() user: any,
-    @Body()
-    body: {
-      projectId: string;
-      renderServiceId: string;
-      renderServiceName: string;
-    },
+    @Body() body: LinkRenderServiceDto,
   ) {
     if (!body?.projectId || !body?.renderServiceId || !body?.renderServiceName) {
       throw new BadRequestException(
@@ -258,7 +255,7 @@ export class DeployIntegrationsController {
   @HttpCode(HttpStatus.OK)
   async disconnectRender(
     @CurrentUser() user: any,
-    @Body() body: { projectId: string },
+    @Body() body: ProjectIdBodyDto,
   ) {
     if (!body?.projectId) {
       throw new BadRequestException('projectId is required.');

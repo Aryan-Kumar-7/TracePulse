@@ -1,11 +1,12 @@
 import {
   BadRequestException,
-  ForbiddenException,
   Injectable,
   Logger,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { ProjectAuthorizationService } from '../common/project-authorization.service';
 import { CreateProjectDto } from './dto/create-project.dto';
 import { CreateApiKeyDto } from './dto/create-api-key.dto';
 import { generateApiKey } from '../auth/api-key.util';
@@ -13,8 +14,14 @@ import { generateApiKey } from '../auth/api-key.util';
 @Injectable()
 export class ProjectsService {
   private readonly logger = new Logger(ProjectsService.name);
+  private readonly projectAuth: ProjectAuthorizationService;
 
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() projectAuth?: ProjectAuthorizationService,
+  ) {
+    this.projectAuth = projectAuth ?? new ProjectAuthorizationService(this.prisma);
+  }
 
   /**
    * Lists all projects owned by or accessible to the user.
@@ -74,9 +81,11 @@ export class ProjectsService {
       throw new NotFoundException(`Project with ID "${projectId}" not found.`);
     }
 
-    if (project.ownerId !== userId) {
-      throw new ForbiddenException('You do not have permission to view this project.');
-    }
+    this.projectAuth.assertOwner(
+      project.ownerId,
+      userId,
+      'You do not have permission to view this project.',
+    );
 
     return project;
   }
@@ -142,17 +151,11 @@ export class ProjectsService {
    * Deletes a project.
    */
   async deleteProject(projectId: string, userId: string) {
-    const project = await this.prisma.project.findUnique({
-      where: { id: projectId },
-    });
-
-    if (!project) {
-      throw new NotFoundException(`Project with ID "${projectId}" not found.`);
-    }
-
-    if (project.ownerId !== userId) {
-      throw new ForbiddenException('You do not have permission to delete this project.');
-    }
+    const project = await this.projectAuth.verifyProjectOwnership(
+      projectId,
+      userId,
+      'You do not have permission to delete this project.',
+    );
 
     // Verify user has more than 1 project
     const count = await this.prisma.project.count({
@@ -248,19 +251,10 @@ export class ProjectsService {
   }
 
   private async verifyProjectOwnership(projectId: string, userId: string) {
-    const project = await this.prisma.project.findUnique({
-      where: { id: projectId },
-      select: { id: true, ownerId: true },
-    });
-
-    if (!project) {
-      throw new NotFoundException(`Project with ID "${projectId}" not found.`);
-    }
-
-    if (project.ownerId !== userId) {
-      throw new ForbiddenException('You do not have permission to manage this project.');
-    }
-
-    return project;
+    return this.projectAuth.verifyProjectOwnership(
+      projectId,
+      userId,
+      'You do not have permission to manage this project.',
+    );
   }
 }

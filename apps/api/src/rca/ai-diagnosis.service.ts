@@ -1,10 +1,11 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
   SpanTree,
   CriticalFailurePath,
   DiagnosisResult,
 } from '@tracepulse/shared';
+import { LlmClientService } from '../common/llm-client.service';
 
 export interface DiagnosisContext {
   incidentId?: string;
@@ -45,18 +46,13 @@ export interface DiagnosisContext {
 @Injectable()
 export class AiDiagnosisService {
   private readonly logger = new Logger(AiDiagnosisService.name);
-  private readonly geminiApiKey: string | undefined;
-  private readonly geminiModel: string;
+  private readonly llmClient: LlmClientService;
 
-  constructor(private readonly configService: ConfigService) {
-    this.geminiApiKey =
-      process.env.GEMINI_API_KEY ||
-      this.configService.get<string>('GEMINI_API_KEY') ||
-      undefined;
-    this.geminiModel =
-      process.env.GEMINI_MODEL ||
-      this.configService.get<string>('GEMINI_MODEL') ||
-      'gemini-2.0-flash';
+  constructor(
+    private readonly configService: ConfigService,
+    @Optional() llmClient?: LlmClientService,
+  ) {
+    this.llmClient = llmClient ?? new LlmClientService(this.configService);
   }
 
   /**
@@ -123,26 +119,21 @@ Provide prioritized, concrete, and actionable engineering recommendations:
 
   /**
    * Synthesizes an incident diagnosis.
-   * Invokes Google Gemini API if GEMINI_API_KEY is present,
+   * Invokes configured LLM provider (Gemini / Groq) via `LlmClientService`,
    * otherwise falls back seamlessly to the resilient local heuristic synthesizer.
    */
   async synthesizeDiagnosis(context: DiagnosisContext): Promise<DiagnosisResult> {
-    const apiKey =
-      this.geminiApiKey ||
-      process.env.GEMINI_API_KEY ||
-      this.configService.get<string>('GEMINI_API_KEY');
-
-    if (apiKey && apiKey.trim().length > 0) {
+    if (this.llmClient.hasConfiguredProvider()) {
       try {
-        return await this.callGeminiApi(context, apiKey.trim());
+        return await this.callLlmApi(context);
       } catch (err: any) {
         this.logger.warn(
-          `Gemini API invocation failed (${err?.message || err}). Falling back to local heuristic synthesizer.`,
+          `LLM diagnosis invocation failed (${err?.message || err}). Falling back to local heuristic synthesizer.`,
         );
       }
     } else {
       this.logger.debug(
-        'GEMINI_API_KEY not configured. Using local heuristic RCA synthesizer.',
+        'No LLM API key configured. Using local heuristic RCA synthesizer.',
       );
     }
 
@@ -150,83 +141,44 @@ Provide prioritized, concrete, and actionable engineering recommendations:
   }
 
   /**
-   * Invokes the official Google Gemini REST API with timeout.
+   * Invokes the shared LLM client and maps the markdown post-mortem to `DiagnosisResult`.
    */
-  private async callGeminiApi(
-    context: DiagnosisContext,
-    apiKey: string,
-  ): Promise<DiagnosisResult> {
+  private async callLlmApi(context: DiagnosisContext): Promise<DiagnosisResult> {
     const prompt = this.buildDiagnosisPrompt(context);
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${this.geminiModel}:generateContent?key=${apiKey}`;
+    const { text: markdown, provider } = await this.llmClient.generateContent({
+      messages: [{ role: 'user', content: prompt }],
+      temperature: 0.2,
+      topK: 40,
+      topP: 0.95,
+    });
 
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 15_000);
+    // Extract one-line summary from the executive summary section
+    const summaryMatch = markdown.match(
+      /## Executive Summary & Severity[\r\n]+([\s\S]*?)(?=##|$)/i,
+    );
+    const rawSummary = summaryMatch ? summaryMatch[1].trim() : '';
+    const firstLine =
+      rawSummary
+        .split('\n')
+        .find((l) => l.trim().length > 0 && !l.startsWith('#')) ||
+      `Anomaly detected in ${context.serviceName}`;
 
-    try {
-      const response = await fetch(url, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({
-          contents: [
-            {
-              role: 'user',
-              parts: [{ text: prompt }],
-            },
-          ],
-          generationConfig: {
-            temperature: 0.2,
-            topK: 40,
-            topP: 0.95,
-          },
-        }),
-        signal: controller.signal,
-      });
+    const severity: 'P1' | 'P2' | 'P3' | 'P4' = markdown.includes('P1')
+      ? 'P1'
+      : markdown.includes('P2')
+      ? 'P2'
+      : 'P3';
 
-      if (!response.ok) {
-        const errorText = await response.text().catch(() => '');
-        throw new Error(`Gemini HTTP ${response.status}: ${errorText}`);
-      }
-
-      const data = (await response.json()) as any;
-      const markdown =
-        data?.candidates?.[0]?.content?.parts?.[0]?.text || '';
-
-      if (!markdown || markdown.trim().length === 0) {
-        throw new Error('Gemini returned an empty candidate text.');
-      }
-
-      // Extract one-line summary from the executive summary section
-      const summaryMatch = markdown.match(
-        /## Executive Summary & Severity[\r\n]+([\s\S]*?)(?=##|$)/i,
-      );
-      const rawSummary = summaryMatch ? summaryMatch[1].trim() : '';
-      const firstLine =
-        rawSummary
-          .split('\n')
-          .find((l) => l.trim().length > 0 && !l.startsWith('#')) ||
-        `Anomaly detected in ${context.serviceName}`;
-
-      const severity: 'P1' | 'P2' | 'P3' | 'P4' = markdown.includes('P1')
-        ? 'P1'
-        : markdown.includes('P2')
-        ? 'P2'
-        : 'P3';
-
-      return {
-        summary: firstLine.replace(/^[-*]\s*/, '').slice(0, 255),
-        markdown,
-        severity,
-        failingService:
-          context.criticalPath.rootFailingSpan?.serviceName || context.serviceName,
-        rootCause: context.criticalPath.errorMessage || context.criticalPath.failureType,
-        provider: 'gemini',
-        generatedAt: new Date().toISOString(),
-      };
-    } finally {
-      clearTimeout(timeout);
-    }
+    return {
+      summary: firstLine.replace(/^[-*]\s*/, '').slice(0, 255),
+      markdown,
+      severity,
+      failingService:
+        context.criticalPath.rootFailingSpan?.serviceName || context.serviceName,
+      rootCause: context.criticalPath.errorMessage || context.criticalPath.failureType,
+      provider: provider as DiagnosisResult['provider'],
+      generatedAt: new Date().toISOString(),
+    };
   }
 
   /**

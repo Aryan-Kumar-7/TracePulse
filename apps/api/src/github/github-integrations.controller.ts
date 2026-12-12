@@ -10,109 +10,57 @@ import {
   ForbiddenException,
   NotFoundException,
   Logger,
+  Optional,
   UseGuards,
 } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
+import { ProjectAuthorizationService } from '../common/project-authorization.service';
 import { GithubAppService } from './github-app.service';
 import { GithubService } from './github.service';
+import { resolveProjectGithubContext } from './github-context.util';
 import { GithubTargetContext } from './github.types';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
 import { CurrentUser } from '../auth/current-user.decorator';
+import {
+  DisconnectRepoDto,
+  InstallCallbackDto,
+  LinkRepoDto,
+} from './dto/github-integrations.dto';
 
-export interface InstallCallbackDto {
-  installationId: number;
-  projectId?: string;
-  state?: string;
-}
-
-export interface LinkRepoDto {
-  projectId: string;
-  repoOwner: string;
-  repoName: string;
-  defaultBranch?: string;
-}
-
-export interface DisconnectRepoDto {
-  projectId: string;
-}
+export { DisconnectRepoDto, InstallCallbackDto, LinkRepoDto };
 
 @Controller(['integrations/github', 'v1/integrations/github'])
 @UseGuards(JwtAuthGuard)
 export class GithubIntegrationsController {
   private readonly logger = new Logger(GithubIntegrationsController.name);
+  private readonly projectAuth: ProjectAuthorizationService;
 
   constructor(
     private readonly prisma: PrismaService,
     private readonly githubAppService: GithubAppService,
     private readonly githubService: GithubService,
-  ) {}
+    @Optional() projectAuth?: ProjectAuthorizationService,
+  ) {
+    this.projectAuth = projectAuth ?? new ProjectAuthorizationService(this.prisma);
+  }
 
-  /**
-   * Resolves a project owned by `userId`. When `projectId` is omitted, selects
-   * the user's earliest owned project without ever falling back globally.
-   */
   private async resolveOwnedProject(userId: string, projectId?: string) {
-    if (projectId) {
-      const project = await this.prisma.project.findUnique({
-        where: { id: projectId },
-      });
-
-      if (!project) {
-        throw new NotFoundException(`Project with ID "${projectId}" not found.`);
-      }
-
-      if (project.ownerId !== userId) {
-        throw new ForbiddenException(
-          'You do not have permission to manage this project.',
-        );
-      }
-
-      return project;
-    }
-
-    return this.prisma.project.findFirst({
-      where: { ownerId: userId },
-      orderBy: { createdAt: 'asc' },
+    return this.projectAuth.resolveOwnedProject(userId, projectId, {
+      forbiddenMessage: 'You do not have permission to manage this project.',
     });
   }
 
-  /**
-   * Resolves an owned project along with its GitHub App installation record.
-   */
   private async resolveOwnedProjectWithInstallation(
     userId: string,
     projectId?: string,
   ) {
-    if (projectId) {
-      const project = await this.prisma.project.findUnique({
-        where: { id: projectId },
-        include: { githubInstallation: true },
-      });
-
-      if (!project) {
-        throw new NotFoundException(`Project with ID "${projectId}" not found.`);
-      }
-
-      if (project.ownerId !== userId) {
-        throw new ForbiddenException(
-          'You do not have permission to view this project.',
-        );
-      }
-
-      return project;
-    }
-
-    return this.prisma.project.findFirst({
-      where: { ownerId: userId },
-      orderBy: { createdAt: 'asc' },
+    return this.projectAuth.resolveOwnedProject(userId, projectId, {
       include: { githubInstallation: true },
+      forbiddenMessage: 'You do not have permission to view this project.',
     });
   }
 
-  /**
-   * Builds a tenant-scoped GitHub API context using the project's installation token.
-   */
-  private async resolveProjectGithubContext(
+  private async resolveGithubContext(
     project: {
       githubInstallationId?: number | null;
       githubRepoOwner?: string | null;
@@ -121,23 +69,9 @@ export class GithubIntegrationsController {
     },
     branchOverride?: string,
   ): Promise<GithubTargetContext> {
-    const branch = branchOverride || project.githubDefaultBranch || 'main';
-    const owner = project.githubRepoOwner || undefined;
-    const repo = project.githubRepoName || undefined;
-
-    if (project.githubInstallationId && this.githubAppService.isAppConfigured()) {
-      const token = await this.githubAppService.getInstallationAccessToken(
-        project.githubInstallationId,
-      );
-      return { token, owner, repo, branch };
-    }
-
-    // Only allow static PAT fallback if project has no installationId attached
-    if (!project.githubInstallationId && this.githubService.isConfigured()) {
-      return { owner, repo, branch };
-    }
-
-    return { owner, repo, branch };
+    return resolveProjectGithubContext(this.githubAppService, project, {
+      branchOverride,
+    });
   }
 
   /**
@@ -405,7 +339,7 @@ export class GithubIntegrationsController {
       };
     }
 
-    const targetContext = await this.resolveProjectGithubContext(project, branch);
+    const targetContext = await this.resolveGithubContext(project, branch);
 
     if (
       !targetContext.token &&
@@ -451,7 +385,7 @@ export class GithubIntegrationsController {
       throw new BadRequestException('No GitHub repository linked to this project.');
     }
 
-    const targetContext = await this.resolveProjectGithubContext(
+    const targetContext = await this.resolveGithubContext(
       project,
       project.githubDefaultBranch || 'main',
     );
