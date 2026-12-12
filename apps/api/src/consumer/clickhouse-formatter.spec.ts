@@ -54,6 +54,7 @@ describe('ClickHouse Formatter', () => {
 
       const row = mapSpanToClickHouseRow(span);
 
+      expect(row.project_id).toBe('default');
       expect(row.trace_id).toBe('11111111-2222-3333-4444-555555555555');
       expect(row.span_id).toBe('00f067aa0ba902b7');
       expect(row.parent_span_id).toBe('00f067aa0ba902b6');
@@ -72,6 +73,32 @@ describe('ClickHouse Formatter', () => {
       expect(row['events_nested.time']).toEqual(['2026-10-18 12:00:00.100000']);
       expect(row['events_nested.name']).toEqual(['retry_attempt']);
       expect(row['events_nested.attributes']).toEqual([{ attempt: '1' }]);
+    });
+
+    it('persists span.projectId and falls back to attributes[project.id] when projectId is absent', () => {
+      const withProjectId: NormalizedSpan = {
+        projectId: 'proj-abc',
+        traceId: '11111111-2222-3333-4444-555555555555',
+        spanId: 's1',
+        parentSpanId: '',
+        serviceName: 'api-gateway',
+        name: 'GET /health',
+        kind: 'SERVER',
+        startTime: '2026-10-18T12:00:00.000Z',
+        endTime: '2026-10-18T12:00:00.010Z',
+        durationMs: 10,
+        statusCode: 'OK',
+        statusMessage: '',
+        attributes: { 'project.id': 'proj-attr' },
+        events: [],
+      };
+      expect(mapSpanToClickHouseRow(withProjectId).project_id).toBe('proj-abc');
+
+      const fromAttributeOnly: NormalizedSpan = {
+        ...withProjectId,
+        projectId: undefined,
+      };
+      expect(mapSpanToClickHouseRow(fromAttributeOnly).project_id).toBe('proj-attr');
     });
   });
 });

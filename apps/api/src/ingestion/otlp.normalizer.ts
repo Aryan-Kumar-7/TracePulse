@@ -163,6 +163,7 @@ export function normalizeOtlpSpan(
   });
 
   return {
+    projectId: projectId || 'default',
     traceId: formatToUuid(span.traceId),
     spanId: span.spanId || '',
     parentSpanId: span.parentSpanId || '',

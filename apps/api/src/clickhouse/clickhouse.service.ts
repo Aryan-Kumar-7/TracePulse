@@ -9,7 +9,7 @@ export class ClickHouseService implements OnModuleInit, OnModuleDestroy {
 
   constructor(private readonly configService: ConfigService) {}
 
-  onModuleInit() {
+  async onModuleInit() {
     const host = this.configService.get<string>('clickhouse.host', 'http://localhost:8123');
     const database = this.configService.get<string>('clickhouse.db', 'default');
     const username = this.configService.get<string>('clickhouse.user', 'default');
@@ -24,6 +24,27 @@ export class ClickHouseService implements OnModuleInit, OnModuleDestroy {
     });
 
     this.logger.log(`Initialized ClickHouse client targeting ${host} (db: ${database})`);
+    await this.ensureSchema();
+  }
+
+  /**
+   * Runs idempotent ClickHouse schema migrations so existing local Docker volumes
+   * upgrade automatically without losing previously ingested spans.
+   */
+  async ensureSchema(): Promise<void> {
+    if (!this.client) return;
+
+    try {
+      await this.client.command({
+        query:
+          "ALTER TABLE default.spans ADD COLUMN IF NOT EXISTS project_id LowCardinality(String) DEFAULT 'default'",
+      });
+      this.logger.log('Verified ClickHouse default.spans project_id column.');
+    } catch (err: any) {
+      this.logger.warn(
+        `Could not verify ClickHouse schema migration on startup: ${err?.message || err}`,
+      );
+    }
   }
 
   async onModuleDestroy() {

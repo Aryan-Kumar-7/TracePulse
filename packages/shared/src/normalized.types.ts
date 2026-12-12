@@ -10,6 +10,7 @@ export interface NormalizedEvent {
 export type SpanStatusCode = 'OK' | 'ERROR' | 'UNSET';
 
 export interface NormalizedSpan {
+  projectId?: string;
   traceId: string; // Valid UUID or 32-char hex string
   spanId: string;
   parentSpanId: string;

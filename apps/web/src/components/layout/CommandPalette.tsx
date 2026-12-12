@@ -24,6 +24,7 @@ import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { cn } from '@/lib/utils';
 import { Badge } from '@/components/ui/Badge';
 import { api } from '@/lib/api';
+import { useAuth } from '@/lib/auth-context';
 import type { RecentTraceItem } from '@/lib/types';
 
 export interface CommandPaletteProps {
@@ -42,6 +43,7 @@ export function CommandPalette({
   onRefresh,
 }: CommandPaletteProps) {
   const router = useRouter();
+  const { activeProject } = useAuth();
   const [query, setQuery] = useState('');
   const [recentTraces, setRecentTraces] = useState<RecentTraceItem[]>([]);
   const [selectedIndex, setSelectedIndex] = useState(0);
@@ -50,9 +52,9 @@ export function CommandPalette({
     if (isOpen) {
       setQuery('');
       setSelectedIndex(0);
-      api.getRecentTraces(8).then(setRecentTraces).catch(() => {});
+      api.getRecentTraces(8, activeProject?.id).then(setRecentTraces).catch(() => {});
     }
-  }, [isOpen]);
+  }, [isOpen, activeProject?.id]);
 
   // Global keydown listener for ⌘K / Ctrl+K
   useEffect(() => {

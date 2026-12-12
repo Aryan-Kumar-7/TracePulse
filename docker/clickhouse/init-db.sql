@@ -2,6 +2,7 @@
 CREATE DATABASE IF NOT EXISTS default;
 
 CREATE TABLE IF NOT EXISTS default.spans (
+    project_id LowCardinality(String) DEFAULT 'default',
     trace_id UUID,
     span_id String,
     parent_span_id String,
@@ -21,4 +22,4 @@ CREATE TABLE IF NOT EXISTS default.spans (
     )
 ) ENGINE = MergeTree()
 PARTITION BY toYYYYMM(start_time)
-ORDER BY (service_name, status_code, start_time, trace_id);
+ORDER BY (project_id, service_name, status_code, start_time, trace_id);

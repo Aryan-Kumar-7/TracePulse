@@ -488,6 +488,7 @@ function DashboardContent() {
               <div className="animate-in fade-in-50 duration-200">
                 <TraceExplorer
                   initialTraceId={selectedTraceId}
+                  projectId={activeProject?.id}
                   onSelectTraceId={setSelectedTraceId}
                 />
               </div>

@@ -1,7 +1,11 @@
 import { Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { ClickHouseService } from '../clickhouse/clickhouse.service';
-import { SpanTreeService, normalizeTraceIdToUuid } from './span-tree.service';
+import { SpanTreeService } from './span-tree.service';
+import {
+  buildClickHouseProjectScopeSql,
+  ClickHouseProjectScope,
+} from './trace-search-query';
 import { AiDiagnosisService } from './ai-diagnosis.service';
 import { GithubService } from '../github/github.service';
 import { GithubAppService } from '../github/github-app.service';
@@ -204,8 +208,14 @@ Traffic volume or error rate spiked beyond safe operating bounds. ClickHouse rec
       return updatedFallback;
     }
 
-    // Fetch spans for trace
-    const spans = await this.spanTreeService.getTraceSpans(traceId);
+    // Fetch spans for trace (scoped to incident's project)
+    const isDefaultProject =
+      incident.project?.slug === 'default' ||
+      incident.project?.slug === 'default-project';
+    const spans = await this.spanTreeService.getTraceSpans(traceId, {
+      projectIds: [incident.projectId],
+      includeLegacyDefault: isDefaultProject,
+    });
     const tree = this.spanTreeService.buildSpanTree(spans);
     const criticalPath = this.spanTreeService.extractCriticalFailurePath(tree);
     const asciiTree = this.spanTreeService.formatSpanTreeAscii(tree, criticalPath);
@@ -276,8 +286,9 @@ Traffic volume or error rate spiked beyond safe operating bounds. ClickHouse rec
   async diagnoseTrace(
     traceId: string,
     serviceNameHint?: string,
+    scope?: ClickHouseProjectScope,
   ): Promise<StandaloneTraceDiagnosis> {
-    const spans = await this.spanTreeService.getTraceSpans(traceId);
+    const spans = await this.spanTreeService.getTraceSpans(traceId, scope);
     const tree = this.spanTreeService.buildSpanTree(spans);
     const criticalPath = this.spanTreeService.extractCriticalFailurePath(tree);
     const asciiTree = this.spanTreeService.formatSpanTreeAscii(tree, criticalPath);
@@ -483,20 +494,21 @@ Traffic volume or error rate spiked beyond safe operating bounds. ClickHouse rec
     serviceName: string,
     projectId?: string,
   ): Promise<string | null> {
-    const query = projectId
-      ? `
+    const queryParams: Record<string, unknown> = { serviceName };
+    const projectFilterSql = projectId
+      ? buildClickHouseProjectScopeSql(
+          { projectIds: [projectId], includeLegacyDefault: false },
+          queryParams,
+          'rcaErr',
+        )
+      : '';
+
+    const query = `
       SELECT trace_id
       FROM default.spans
       WHERE service_name = {serviceName:String}
         AND status_code = 'ERROR'
-        AND attributes['project.id'] = {projectId:String}
-      ORDER BY start_time DESC
-      LIMIT 1
-    `
-      : `
-      SELECT trace_id
-      FROM default.spans
-      WHERE service_name = {serviceName:String} AND status_code = 'ERROR'
+        ${projectFilterSql}
       ORDER BY start_time DESC
       LIMIT 1
     `;
@@ -504,15 +516,11 @@ Traffic volume or error rate spiked beyond safe operating bounds. ClickHouse rec
     try {
       const res = await this.clickhouseService.getClient().query({
         query,
-        query_params: projectId ? { serviceName, projectId } : { serviceName },
+        query_params: queryParams,
         format: 'JSONEachRow',
       });
       const rows = (await res.json()) as Array<{ trace_id: string }>;
-      if (rows[0]?.trace_id) return rows[0].trace_id;
-      if (projectId) {
-        return this.findRecentErrorTraceForService(serviceName);
-      }
-      return null;
+      return rows[0]?.trace_id || null;
     } catch (err: any) {
       this.logger.error(
         `Failed to find error trace for service ${serviceName}: ${err?.message || err}`,

@@ -1,4 +1,4 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import { SpanTreeService, normalizeTraceIdToUuid, RawClickHouseSpan } from './span-tree.service';
 
 describe('SpanTreeService', () => {
@@ -301,5 +301,80 @@ describe('SpanTreeService', () => {
     expect(ascii).toContain('[api-gateway] POST /checkout (500.0ms) [ERROR ⚠️]');
     expect(ascii).toContain('└── [payment-service] charge (480.0ms) [ERROR ⚠️]');
     expect(ascii).toContain('🚨 [ROOT CAUSE]');
+  });
+
+  it('executes parameterized searchTraces with pagination lookahead and service facets', async () => {
+    const queryMock = vi
+      .fn()
+      .mockResolvedValueOnce({
+        json: async () => [
+          {
+            trace_id: 'trace-1',
+            root_service: 'api-gateway',
+            root_span_name: 'POST /v1/checkout',
+            services: ['api-gateway', 'payment-service'],
+            trace_duration_ms: 1200,
+            span_count: 5,
+            error_count: 2,
+            trace_status_code: 'ERROR',
+            trace_start_time: '2026-12-12 08:00:00.000000',
+          },
+          {
+            trace_id: 'trace-2',
+            root_service: 'api-gateway',
+            root_span_name: 'GET /health',
+            services: ['api-gateway'],
+            trace_duration_ms: 12,
+            span_count: 1,
+            error_count: 0,
+            trace_status_code: 'OK',
+            trace_start_time: '2026-12-12 07:59:00.000000',
+          },
+        ],
+      })
+      .mockResolvedValueOnce({
+        json: async () => [
+          { service_name: 'api-gateway' },
+          { service_name: 'payment-service' },
+        ],
+      });
+
+    const searchService = new SpanTreeService({
+      getClient: () => ({ query: queryMock }),
+    } as any);
+
+    const res = await searchService.searchTraces(
+      { projectIds: ['proj-1'], includeLegacyDefault: false },
+      { q: 'status:ERROR service:payment-service', limit: 1, offset: 0 },
+    );
+
+    expect(queryMock).toHaveBeenCalledTimes(2);
+    expect(res.traces).toHaveLength(1);
+    expect(res.traces[0].traceId).toBe('trace-1');
+    expect(res.hasMore).toBe(true);
+    expect(res.nextOffset).toBe(1);
+    expect(res.availableServices).toEqual(['api-gateway', 'payment-service']);
+  });
+
+  it('short-circuits searchTraces cleanly when projectIds is empty', async () => {
+    const queryMock = vi.fn();
+    const searchService = new SpanTreeService({
+      getClient: () => ({ query: queryMock }),
+    } as any);
+
+    const res = await searchService.searchTraces(
+      { projectIds: [], includeLegacyDefault: false },
+      { q: 'status:ERROR' },
+    );
+
+    expect(queryMock).not.toHaveBeenCalled();
+    expect(res).toEqual({
+      traces: [],
+      availableServices: [],
+      limit: 25,
+      offset: 0,
+      hasMore: false,
+      nextOffset: null,
+    });
   });
 });

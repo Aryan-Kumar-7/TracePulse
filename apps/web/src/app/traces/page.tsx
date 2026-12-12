@@ -6,14 +6,17 @@ import { Navbar } from '@/components/layout/Navbar';
 import { TraceExplorer } from '@/components/trace/TraceExplorer';
 import { TraceExplorerSkeleton } from '@/components/layout/Skeletons';
 import { api } from '@/lib/api';
+import { useAuth } from '@/lib/auth-context';
 
 function TracesContent() {
   const searchParams = useSearchParams();
+  const { activeProject, isLoading: authLoading } = useAuth();
   const traceId = searchParams?.get('id') || searchParams?.get('traceId') || null;
   const [openIncidentsCount, setOpenIncidentsCount] = useState<number>(0);
 
   useEffect(() => {
-    api.getIncidents({ limit: 50 })
+    if (authLoading) return;
+    api.getIncidents({ projectId: activeProject?.id, limit: 50 })
       .then((incidents) => {
         const count = incidents.filter(
           (i) => i.status === 'OPEN' || i.status === 'INVESTIGATING',
@@ -21,12 +24,12 @@ function TracesContent() {
         setOpenIncidentsCount(count);
       })
       .catch(() => {});
-  }, []);
+  }, [activeProject?.id, authLoading]);
 
   return (
     <div className="flex flex-col bg-background text-foreground">
       <main className="flex-1 p-5 sm:p-7 max-w-7xl mx-auto w-full">
-        <TraceExplorer initialTraceId={traceId} />
+        <TraceExplorer initialTraceId={traceId} projectId={activeProject?.id} />
       </main>
     </div>
   );

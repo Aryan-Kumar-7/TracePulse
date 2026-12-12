@@ -22,6 +22,7 @@ import type {
   IncidentChatHistoryResponse,
   SendIncidentChatMessageResponse,
   ClearIncidentChatResponse,
+  TraceSearchResponse,
 } from './types';
 
 const API_BASE_URL =
@@ -223,17 +224,60 @@ class ApiClient {
   /**
    * Fetch reconstructed span tree and critical failure path
    */
-  async getTraceTree(traceId: string): Promise<TraceTreeResponse> {
+  async getTraceTree(traceId: string, projectId?: string): Promise<TraceTreeResponse> {
+    const query = projectId ? `?projectId=${encodeURIComponent(projectId)}` : '';
     return this.request<TraceTreeResponse>(
-      `/traces/${encodeURIComponent(traceId)}/tree`,
+      `/traces/${encodeURIComponent(traceId)}/tree${query}`,
     );
   }
 
   /**
    * List recently ingested traces for one-click exploration
    */
-  async getRecentTraces(limit = 20): Promise<RecentTraceItem[]> {
-    return this.request<RecentTraceItem[]>(`/traces/recent?limit=${limit}`);
+  async getRecentTraces(limit = 20, projectId?: string): Promise<RecentTraceItem[]> {
+    const params = new URLSearchParams({ limit: String(limit) });
+    if (projectId) params.set('projectId', projectId);
+    return this.request<RecentTraceItem[]>(`/traces/recent?${params.toString()}`);
+  }
+
+  /**
+   * Multi-attribute trace search scoped by projectId with pagination
+   */
+  async searchTraces(params?: {
+    projectId?: string;
+    q?: string;
+    status?: string;
+    service?: string;
+    minDurationMs?: number;
+    maxDurationMs?: number;
+    minutes?: number;
+    limit?: number;
+    offset?: number;
+  }): Promise<TraceSearchResponse> {
+    const searchParams = new URLSearchParams();
+    if (params?.projectId) searchParams.set('projectId', params.projectId);
+    if (params?.q) searchParams.set('q', params.q);
+    if (params?.status) searchParams.set('status', params.status);
+    if (params?.service) searchParams.set('service', params.service);
+    if (params?.minDurationMs !== undefined) {
+      searchParams.set('minDurationMs', String(params.minDurationMs));
+    }
+    if (params?.maxDurationMs !== undefined) {
+      searchParams.set('maxDurationMs', String(params.maxDurationMs));
+    }
+    if (params?.minutes !== undefined) {
+      searchParams.set('minutes', String(params.minutes));
+    }
+    if (params?.limit !== undefined) {
+      searchParams.set('limit', String(params.limit));
+    }
+    if (params?.offset !== undefined) {
+      searchParams.set('offset', String(params.offset));
+    }
+    const qs = searchParams.toString();
+    return this.request<TraceSearchResponse>(
+      `/v1/traces-view/search${qs ? `?${qs}` : ''}`,
+    );
   }
 
   /**

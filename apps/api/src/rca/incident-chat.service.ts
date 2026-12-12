@@ -17,6 +17,7 @@ import {
 import { ClickHouseService } from '../clickhouse/clickhouse.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { SpanTreeService } from './span-tree.service';
+import { buildClickHouseProjectScopeSql } from './trace-search-query';
 
 export const MAX_CHAT_MESSAGE_LENGTH = 2000;
 const MAX_HISTORY_TURNS = 20;
@@ -656,20 +657,21 @@ ${incident.suspectCommitSha ? `- **Suspect Commit:** \`${incident.suspectCommitS
     serviceName: string,
     projectId?: string,
   ): Promise<string | null> {
-    const query = projectId
-      ? `
+    const queryParams: Record<string, unknown> = { serviceName };
+    const projectFilterSql = projectId
+      ? buildClickHouseProjectScopeSql(
+          { projectIds: [projectId], includeLegacyDefault: false },
+          queryParams,
+          'chatErr',
+        )
+      : '';
+
+    const query = `
       SELECT trace_id
       FROM default.spans
       WHERE service_name = {serviceName:String}
         AND status_code = 'ERROR'
-        AND attributes['project.id'] = {projectId:String}
-      ORDER BY start_time DESC
-      LIMIT 1
-    `
-      : `
-      SELECT trace_id
-      FROM default.spans
-      WHERE service_name = {serviceName:String} AND status_code = 'ERROR'
+        ${projectFilterSql}
       ORDER BY start_time DESC
       LIMIT 1
     `;
@@ -677,15 +679,11 @@ ${incident.suspectCommitSha ? `- **Suspect Commit:** \`${incident.suspectCommitS
     try {
       const res = await this.clickhouseService.getClient().query({
         query,
-        query_params: projectId ? { serviceName, projectId } : { serviceName },
+        query_params: queryParams,
         format: 'JSONEachRow',
       });
       const rows = (await res.json()) as Array<{ trace_id: string }>;
-      if (rows[0]?.trace_id) return rows[0].trace_id;
-      if (projectId) {
-        return this.findRecentErrorTraceForService(serviceName);
-      }
-      return null;
+      return rows[0]?.trace_id || null;
     } catch (err: any) {
       this.logger.warn(
         `Failed to query ClickHouse error trace for service ${serviceName}: ${err?.message || err}`,

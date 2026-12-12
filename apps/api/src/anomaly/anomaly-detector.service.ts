@@ -16,6 +16,10 @@ import { evaluateServiceAnomaly } from './anomaly-evaluator';
 import { Incident } from '@prisma/client';
 import { RcaService } from '../rca/rca.service';
 import { NotificationEngineService } from '../notifications/notification-engine.service';
+import {
+  buildClickHouseProjectScopeSql,
+  ClickHouseProjectScope,
+} from '../rca/trace-search-query';
 
 export interface ClickHouseMetricsRow {
   project_id?: string;
@@ -99,20 +103,44 @@ export class AnomalyDetectorService implements OnModuleInit, OnModuleDestroy {
 
   /**
    * Queries ClickHouse for moving-window metrics over the last N minutes.
-   * Groups by (project_id, service_name) using `attributes['project.id']`.
+   * Groups by (resolved_project_id, service_name) using the `project_id` column
+   * with safe fallback to `attributes['project.id']` for pre-migration spans.
    */
   async queryMovingWindowMetrics(
     windowMinutes = 5,
-    projectId?: string,
+    projectIdOrScope?: string | ClickHouseProjectScope,
   ): Promise<ServiceMetrics[]> {
     const safeMinutes = Math.min(Math.max(Math.floor(windowMinutes) || 5, 1), 1440);
-    const projectFilterSql = projectId
-      ? `AND attributes['project.id'] = {projectId:String}`
-      : '';
+    const queryParams: Record<string, unknown> = { minutes: safeMinutes };
+
+    let projectFilterSql = '';
+    if (typeof projectIdOrScope === 'string') {
+      const trimmed = projectIdOrScope.trim();
+      if (trimmed) {
+        projectFilterSql = buildClickHouseProjectScopeSql(
+          { projectIds: [trimmed], includeLegacyDefault: false },
+          queryParams,
+          'metrics',
+        );
+      }
+    } else if (projectIdOrScope) {
+      if (projectIdOrScope.projectIds.length === 0) {
+        return [];
+      }
+      projectFilterSql = buildClickHouseProjectScopeSql(
+        projectIdOrScope,
+        queryParams,
+        'metrics',
+      );
+    }
 
     const query = `
       SELECT
-        attributes['project.id'] AS project_id,
+        multiIf(
+          project_id != '' AND project_id != 'default', project_id,
+          attributes['project.id'] != '', attributes['project.id'],
+          'default'
+        ) AS project_id,
         service_name,
         count() AS total_spans,
         countIf(status_code = 'ERROR') AS error_spans,
@@ -123,7 +151,7 @@ export class AnomalyDetectorService implements OnModuleInit, OnModuleDestroy {
         anyIf(trace_id, status_code = 'ERROR') AS sample_error_trace_id,
         any(trace_id) AS sample_trace_id
       FROM default.spans
-      WHERE start_time >= now() - INTERVAL ${safeMinutes} MINUTE
+      WHERE start_time >= now() - INTERVAL {minutes:UInt32} MINUTE
         ${projectFilterSql}
       GROUP BY project_id, service_name
       HAVING total_spans >= 1
@@ -133,7 +161,7 @@ export class AnomalyDetectorService implements OnModuleInit, OnModuleDestroy {
     try {
       const res = await this.clickhouseService.getClient().query({
         query,
-        ...(projectId ? { query_params: { projectId } } : {}),
+        query_params: queryParams,
         format: 'JSONEachRow',
       });
       const rows = (await res.json()) as ClickHouseMetricsRow[];
@@ -152,7 +180,9 @@ export class AnomalyDetectorService implements OnModuleInit, OnModuleDestroy {
         const p95LatencyMs = Number(r.p95_latency_ms) || 0;
         const p99LatencyMs = Number(r.p99_latency_ms) || 0;
         const throughput = Math.round((totalSpans / safeMinutes) * 10) / 10;
-        const resolvedProjectId = r.project_id ? String(r.project_id).trim() : undefined;
+        const rawProjectId = r.project_id ? String(r.project_id).trim() : '';
+        const resolvedProjectId =
+          rawProjectId && rawProjectId !== 'default' ? rawProjectId : undefined;
 
         return {
           ...(resolvedProjectId ? { projectId: resolvedProjectId } : {}),

@@ -112,4 +112,27 @@ export interface ClearIncidentChatResponse {
   deletedCount: number;
 }
 
+export type TraceTimeRange = '5m' | '15m' | '1h' | '24h' | '7d';
+
+export interface TraceSearchItem {
+  traceId: string;
+  rootService: string;
+  rootSpanName: string;
+  services: string[];
+  statusCode: string;
+  durationMs: number;
+  spanCount: number;
+  errorCount: number;
+  startTime: string;
+}
+
+export interface TraceSearchResponse {
+  traces: TraceSearchItem[];
+  availableServices: string[];
+  limit: number;
+  offset: number;
+  hasMore: boolean;
+  nextOffset: number | null;
+}
+
 

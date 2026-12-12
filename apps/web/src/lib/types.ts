@@ -18,6 +18,9 @@ import type {
   IncidentChatHistoryResponse,
   SendIncidentChatMessageResponse,
   ClearIncidentChatResponse,
+  TraceTimeRange,
+  TraceSearchItem,
+  TraceSearchResponse,
 } from '@tracepulse/shared';
 
 export type {
@@ -40,6 +43,9 @@ export type {
   IncidentChatHistoryResponse,
   SendIncidentChatMessageResponse,
   ClearIncidentChatResponse,
+  TraceTimeRange,
+  TraceSearchItem,
+  TraceSearchResponse,
 };
 
 export interface TraceTreeResponse {

@@ -6,7 +6,15 @@ import {
   CriticalFailurePath,
   FailureClassification,
   NormalizedSpan,
+  TraceSearchItem,
+  TraceSearchResponse,
 } from '@tracepulse/shared';
+import {
+  buildClickHouseProjectScopeSql,
+  buildTraceSearchQueries,
+  ClickHouseProjectScope,
+  TraceSearchFilterInput,
+} from './trace-search-query';
 
 export interface RawClickHouseSpan {
   trace_id: string;
@@ -44,10 +52,21 @@ export class SpanTreeService {
   constructor(private readonly clickhouseService: ClickHouseService) {}
 
   /**
-   * Queries ClickHouse for all spans belonging to a given trace_id.
+   * Queries ClickHouse for all spans belonging to a given trace_id (optionally scoped by project).
    */
-  async getTraceSpans(traceId: string): Promise<RawClickHouseSpan[]> {
+  async getTraceSpans(
+    traceId: string,
+    scope?: ClickHouseProjectScope,
+  ): Promise<RawClickHouseSpan[]> {
+    if (scope && scope.projectIds.length === 0) {
+      return [];
+    }
+
     const formattedTraceId = normalizeTraceIdToUuid(traceId);
+    const queryParams: Record<string, unknown> = { traceId: formattedTraceId };
+    const projectFilterSql = scope
+      ? buildClickHouseProjectScopeSql(scope, queryParams, 'trace')
+      : '';
 
     const query = `
       SELECT
@@ -68,13 +87,14 @@ export class SpanTreeService {
         events_nested.attributes
       FROM default.spans
       WHERE trace_id = {traceId:UUID}
+        ${projectFilterSql}
       ORDER BY start_time ASC
     `;
 
     try {
       const res = await this.clickhouseService.getClient().query({
         query,
-        query_params: { traceId: formattedTraceId },
+        query_params: queryParams,
         format: 'JSONEachRow',
       });
       return (await res.json()) as RawClickHouseSpan[];
@@ -536,37 +556,54 @@ export class SpanTreeService {
   }
 
   /**
-   * Queries ClickHouse for a summary list of the most recent traces.
+   * Queries ClickHouse for a summary list of the most recent traces (scoped by project when provided).
    */
-  async getRecentTraces(limit = 20): Promise<Array<{
-    traceId: string;
-    rootService: string;
-    rootSpanName: string;
-    statusCode: string;
-    durationMs: number;
-    startTime: string;
-    spanCount: number;
-  }>> {
-    const safeLimit = Math.min(Math.max(limit, 1), 100);
+  async getRecentTraces(
+    limit = 20,
+    scope?: ClickHouseProjectScope,
+  ): Promise<
+    Array<{
+      traceId: string;
+      rootService: string;
+      rootSpanName: string;
+      statusCode: string;
+      durationMs: number;
+      startTime: string;
+      spanCount: number;
+    }>
+  > {
+    if (scope && scope.projectIds.length === 0) {
+      return [];
+    }
+
+    const safeLimit = Math.min(Math.max(Math.floor(limit) || 20, 1), 100);
+    const queryParams: Record<string, unknown> = { limit: safeLimit };
+    const projectFilterSql = scope
+      ? buildClickHouseProjectScopeSql(scope, queryParams, 'recent')
+      : '';
+
     const query = `
       SELECT
         trace_id,
-        any(service_name) AS root_service,
-        any(name) AS root_name,
+        argMin(service_name, (if(parent_span_id = '' OR parent_span_id = '0000000000000000', 0, 1), start_time)) AS root_service,
+        argMin(name, (if(parent_span_id = '' OR parent_span_id = '0000000000000000', 0, 1), start_time)) AS root_name,
         anyIf(status_code, status_code = 'ERROR') AS error_status,
         any(status_code) AS sample_status,
         round(max(duration_ms), 2) AS max_duration_ms,
-        min(start_time) AS start_time,
+        min(start_time) AS trace_start_time,
         count() AS span_count
       FROM default.spans
+      WHERE 1 = 1
+        ${projectFilterSql}
       GROUP BY trace_id
-      ORDER BY start_time DESC
-      LIMIT ${safeLimit}
+      ORDER BY trace_start_time DESC
+      LIMIT {limit:UInt32}
     `;
 
     try {
       const res = await this.clickhouseService.getClient().query({
         query,
+        query_params: queryParams,
         format: 'JSONEachRow',
       });
       const rows = (await res.json()) as any[];
@@ -576,12 +613,92 @@ export class SpanTreeService {
         rootSpanName: r.root_name,
         statusCode: r.error_status || r.sample_status || 'OK',
         durationMs: Number(r.max_duration_ms) || 0,
-        startTime: r.start_time,
+        startTime: r.trace_start_time,
         spanCount: Number(r.span_count) || 0,
       }));
     } catch (err: any) {
       this.logger.error(`Failed to fetch recent traces: ${err?.message || err}`);
       return [];
+    }
+  }
+
+  /**
+   * Executes parameterized multi-attribute trace search against ClickHouse,
+   * returning trace summaries grouped by trace_id with pagination and service facets.
+   */
+  async searchTraces(
+    scope: ClickHouseProjectScope,
+    input: TraceSearchFilterInput,
+  ): Promise<TraceSearchResponse> {
+    const built = buildTraceSearchQueries(scope, input);
+
+    if (scope.projectIds.length === 0) {
+      return {
+        traces: [],
+        availableServices: [],
+        limit: built.limit,
+        offset: built.offset,
+        hasMore: false,
+        nextOffset: null,
+      };
+    }
+
+    try {
+      const client = this.clickhouseService.getClient();
+      const [tracesRes, servicesRes] = await Promise.all([
+        client.query({
+          query: built.searchQuery,
+          query_params: built.queryParams,
+          format: 'JSONEachRow',
+        }),
+        client.query({
+          query: built.servicesQuery,
+          query_params: built.queryParams,
+          format: 'JSONEachRow',
+        }),
+      ]);
+
+      const rawRows = (await tracesRes.json()) as any[];
+      const rawServices = (await servicesRes.json()) as Array<{ service_name: string }>;
+
+      const hasMore = rawRows.length > built.limit;
+      const slicedRows = hasMore ? rawRows.slice(0, built.limit) : rawRows;
+
+      const traces: TraceSearchItem[] = slicedRows.map((r) => ({
+        traceId: String(r.trace_id || ''),
+        rootService: String(r.root_service || 'unknown-service'),
+        rootSpanName: String(r.root_span_name || 'unnamed-span'),
+        services: Array.isArray(r.services) ? r.services.map(String) : [],
+        statusCode: String(r.trace_status_code || 'OK'),
+        durationMs: Number(r.trace_duration_ms) || 0,
+        spanCount: Number(r.span_count) || 0,
+        errorCount: Number(r.error_count) || 0,
+        startTime: String(r.trace_start_time || ''),
+      }));
+
+      return {
+        traces,
+        availableServices: rawServices
+          .map((s) => s.service_name)
+          .filter((name) => Boolean(name && name.trim())),
+        limit: built.limit,
+        offset: built.offset,
+        hasMore,
+        nextOffset: hasMore ? built.offset + built.limit : null,
+      };
+    } catch (err: any) {
+      this.logger.error(
+        `Failed to search traces in ClickHouse: ${err?.message || err}`,
+        err?.stack,
+      );
+      return {
+        traces: [],
+        availableServices: [],
+        limit: built.limit,
+        offset: built.offset,
+        hasMore: false,
+        nextOffset: null,
+      };
     }
   }
 }

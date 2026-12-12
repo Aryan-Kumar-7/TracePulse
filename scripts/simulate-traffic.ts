@@ -17,9 +17,10 @@ const endpoint =
   endpointArgIndex !== -1
     ? args[endpointArgIndex + 1]
     : 'http://localhost:4000/v1/traces';
-const keyArgIndex = args.indexOf('--key');
+const apiKeyFlagIndex = args.indexOf('--api-key');
+const keyArgIndex = apiKeyFlagIndex !== -1 ? apiKeyFlagIndex : args.indexOf('--key');
 const apiKey =
-  keyArgIndex !== -1
+  keyArgIndex !== -1 && args[keyArgIndex + 1] && !args[keyArgIndex + 1].startsWith('--')
     ? args[keyArgIndex + 1]
     : process.env.TRACEPULSE_API_KEY;
 
@@ -272,6 +273,9 @@ async function main() {
   console.log('⚡ TracePulse Realistic Microservice Traffic Generator');
   console.log('====================================================');
   console.log(`Endpoint:    ${endpoint}`);
+  console.log(
+    `Auth Key:    ${apiKey ? `${apiKey.slice(0, 12)}... (x-tracepulse-key)` : 'None (default project fallback)'}`,
+  );
   console.log(`Target Rate: ${rps} traces/sec (~${rps * 5} spans/sec)`);
   console.log(`Duration:    ${durationSec > 0 ? `${durationSec} seconds` : 'Continuous'}`);
   console.log(`Chaos Mode:  ${isChaos ? '🔥 ENABLED (Spiking 500s & >2s latency)' : '🟢 DISABLED (Healthy normal traffic)'}`);

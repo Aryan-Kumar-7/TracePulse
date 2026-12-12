@@ -1,6 +1,7 @@
 import { NormalizedSpan } from '@tracepulse/shared';
 
 export interface ClickHouseSpanRow {
+  project_id: string;
   trace_id: string;
   span_id: string;
   parent_span_id: string;
@@ -45,8 +46,14 @@ export function formatClickHouseDateTime(d: string | number | Date): string {
  */
 export function mapSpanToClickHouseRow(span: NormalizedSpan): ClickHouseSpanRow {
   const events = span.events || [];
+  const resolvedProjectId =
+    (span.projectId && span.projectId.trim()) ||
+    (span.attributes?.['project.id'] && span.attributes['project.id'].trim()) ||
+    (span.attributes?.['projectId'] && span.attributes['projectId'].trim()) ||
+    'default';
 
   return {
+    project_id: resolvedProjectId,
     trace_id: span.traceId,
     span_id: span.spanId || '',
     parent_span_id: span.parentSpanId || '',

@@ -200,9 +200,9 @@ export class TopologyService {
   ): string {
     if (!projectId) return '';
     if (includeUntaggedSpans) {
-      return `AND (attributes['project.id'] = {projectId:String} OR attributes['project.id'] = '')`;
+      return `AND (project_id = {projectId:String} OR (project_id IN ('default', '') AND attributes['project.id'] IN ('', 'default', {projectId:String})))`;
     }
-    return `AND attributes['project.id'] = {projectId:String}`;
+    return `AND (project_id = {projectId:String} OR (project_id IN ('default', '') AND attributes['project.id'] = {projectId:String}))`;
   }
 
   private async queryServiceMetrics(
