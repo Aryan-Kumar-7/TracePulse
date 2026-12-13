@@ -96,6 +96,12 @@ export class ProjectsService {
   async createProject(userId: string, dto: CreateProjectDto) {
     let slug = dto.slug?.trim().toLowerCase();
 
+    if (slug === 'default' || slug === 'default-project') {
+      throw new BadRequestException(
+        'Project slugs "default" and "default-project" are reserved.',
+      );
+    }
+
     if (!slug) {
       const baseSlug = dto.name
         .trim()

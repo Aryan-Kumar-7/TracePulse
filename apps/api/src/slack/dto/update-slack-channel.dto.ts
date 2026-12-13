@@ -18,15 +18,18 @@ export class UpdateSlackChannelDto {
   @IsOptional()
   @IsString()
   @IsNotEmpty({ message: 'slackChannelId cannot be empty.' })
+  @MaxLength(64)
   slackChannelId?: string;
 
   @IsOptional()
   @IsString()
+  @MaxLength(120)
   slackChannelName?: string;
 
   @IsOptional()
   @IsString()
   @IsNotEmpty({ message: 'Slack webhook URL cannot be empty.' })
+  @MaxLength(2048)
   webhookUrl?: string;
 
   @IsOptional()

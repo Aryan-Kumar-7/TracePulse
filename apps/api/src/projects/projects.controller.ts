@@ -13,10 +13,12 @@ import { ProjectsService } from './projects.service';
 import { CreateProjectDto } from './dto/create-project.dto';
 import { CreateApiKeyDto } from './dto/create-api-key.dto';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
+import { RolesGuard } from '../auth/roles.guard';
+import { Roles } from '../auth/roles.decorator';
 import { CurrentUser } from '../auth/current-user.decorator';
 
 @Controller('v1/projects')
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, RolesGuard)
 export class ProjectsController {
   constructor(private readonly projectsService: ProjectsService) {}
 
@@ -32,6 +34,7 @@ export class ProjectsController {
    * Creates a new project with a unique slug.
    */
   @Post()
+  @Roles('ADMIN', 'MEMBER')
   @HttpCode(HttpStatus.CREATED)
   async createProject(
     @CurrentUser() user: any,
@@ -55,6 +58,7 @@ export class ProjectsController {
    * Deletes a project.
    */
   @Delete(':id')
+  @Roles('ADMIN', 'MEMBER')
   async deleteProject(
     @CurrentUser() user: any,
     @Param('id') projectId: string,
@@ -77,6 +81,7 @@ export class ProjectsController {
    * Generates a new secret API key (`tp_live_<32_random_hex>`) and stores only its SHA-256 hash.
    */
   @Post(':id/api-keys')
+  @Roles('ADMIN', 'MEMBER')
   @HttpCode(HttpStatus.CREATED)
   async createApiKey(
     @CurrentUser() user: any,
@@ -90,6 +95,7 @@ export class ProjectsController {
    * Revokes/deletes an API key.
    */
   @Delete(':id/api-keys/:keyId')
+  @Roles('ADMIN', 'MEMBER')
   async revokeApiKey(
     @CurrentUser() user: any,
     @Param('id') projectId: string,

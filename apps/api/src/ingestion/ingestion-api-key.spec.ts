@@ -46,6 +46,7 @@ describe('IngestionService API Key Authentication', () => {
     mockPrisma.apiKey.findUnique.mockResolvedValueOnce({
       id: 'key-record-1',
       projectId: 'project-corp-123',
+      rateLimit: 1000,
     });
 
     const projectId = await service.resolveProjectId(rawKey);
@@ -53,8 +54,38 @@ describe('IngestionService API Key Authentication', () => {
     expect(projectId).toBe('project-corp-123');
     expect(mockPrisma.apiKey.findUnique).toHaveBeenCalledWith({
       where: { keyHash },
-      select: { id: true, projectId: true },
+      select: { id: true, projectId: true, rateLimit: true },
     });
+  });
+
+  it('enforces API key rate limit via Redis and rejects unauthenticated ingestion in production', async () => {
+    const rawKey = 'tp_live_ratelimited';
+    let counter = 0;
+    mockRedis.getClient = () => ({
+      incr: vi.fn(async () => ++counter),
+      expire: vi.fn(async () => 1),
+    });
+
+    mockPrisma.apiKey.findUnique.mockResolvedValue({
+      id: 'key-rl',
+      projectId: 'proj-rl',
+      rateLimit: 1,
+    });
+
+    await expect(service.resolveProjectId(rawKey)).resolves.toBe('proj-rl');
+    await expect(service.resolveProjectId(rawKey)).rejects.toThrow(
+      'Rate limit exceeded',
+    );
+
+    const prevEnv = process.env.NODE_ENV;
+    process.env.NODE_ENV = 'production';
+    try {
+      await expect(service.resolveProjectId(undefined)).rejects.toThrow(
+        UnauthorizedException,
+      );
+    } finally {
+      process.env.NODE_ENV = prevEnv;
+    }
   });
 
   it('rejects invalid or unknown API key with UnauthorizedException', async () => {

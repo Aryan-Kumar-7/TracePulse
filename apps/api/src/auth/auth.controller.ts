@@ -20,6 +20,7 @@ import { RegisterDto } from './dto/register.dto';
 import { LoginDto } from './dto/login.dto';
 import { GithubTokenDto } from './dto/github-token.dto';
 import { JwtAuthGuard } from './jwt-auth.guard';
+import { RateLimit, RateLimitGuard } from '../common/rate-limit.guard';
 import { CurrentUser } from './current-user.decorator';
 
 const OAUTH_STATE_COOKIE_NAME = 'tp_oauth_state';
@@ -179,6 +180,8 @@ export class AuthController {
    * If unconfigured, redirects to /login with a sanitized oauth_not_configured error code.
    */
   @Get('github')
+  @UseGuards(RateLimitGuard)
+  @RateLimit({ limit: 30, windowSec: 60, keyPrefix: 'auth:github' })
   async githubAuth(@Res() reply: FastifyReply) {
     const frontendUrl = this.authService.getFrontendUrl();
     const isProd = this.authService.isProduction();
@@ -207,6 +210,8 @@ export class AuthController {
    * 100% Free, zero .env configuration needed.
    */
   @Post('github/token')
+  @UseGuards(RateLimitGuard)
+  @RateLimit({ limit: 15, windowSec: 60, keyPrefix: 'auth:github-token' })
   @HttpCode(HttpStatus.OK)
   async verifyGithubToken(
     @Body() dto: GithubTokenDto,
@@ -326,6 +331,8 @@ export class AuthController {
    * Register with email and password
    */
   @Post('register')
+  @UseGuards(RateLimitGuard)
+  @RateLimit({ limit: 10, windowSec: 60, keyPrefix: 'auth:register' })
   @HttpCode(HttpStatus.CREATED)
   async register(
     @Body() dto: RegisterDto,
@@ -345,6 +352,8 @@ export class AuthController {
    * Log in with email and password
    */
   @Post('login')
+  @UseGuards(RateLimitGuard)
+  @RateLimit({ limit: 15, windowSec: 60, keyPrefix: 'auth:login' })
   @HttpCode(HttpStatus.OK)
   async login(
     @Body() dto: LoginDto,

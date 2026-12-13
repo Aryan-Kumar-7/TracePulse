@@ -3,10 +3,12 @@ import { AnomalyDetectorService } from './anomaly-detector.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { ProjectAuthorizationService } from '../common/project-authorization.service';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
+import { RolesGuard } from '../auth/roles.guard';
+import { Roles } from '../auth/roles.decorator';
 import { CurrentUser } from '../auth/current-user.decorator';
 
 @Controller(['v1', 'anomalies', 'v1/anomalies'])
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, RolesGuard)
 export class AnomalyController {
   private readonly projectAuth: ProjectAuthorizationService;
 
@@ -22,6 +24,7 @@ export class AnomalyController {
    * Triggers an immediate moving-window anomaly check against ClickHouse for an owned project.
    */
   @Post(['anomaly/check', 'check'])
+  @Roles('ADMIN', 'MEMBER')
   async triggerAnomalyCheck(
     @CurrentUser() user: any,
     @Query('projectId') projectId?: string,

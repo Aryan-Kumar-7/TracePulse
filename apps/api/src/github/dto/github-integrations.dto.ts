@@ -4,9 +4,12 @@ import {
   IsNotEmpty,
   IsOptional,
   IsString,
+  Matches,
   MaxLength,
   Min,
 } from 'class-validator';
+
+const GITHUB_SLUG_REGEX = /^[a-zA-Z0-9._-]+$/;
 
 export class InstallCallbackDto {
   @Type(() => Number)
@@ -21,7 +24,7 @@ export class InstallCallbackDto {
 
   @IsOptional()
   @IsString()
-  @MaxLength(120)
+  @MaxLength(256)
   state?: string;
 }
 
@@ -34,11 +37,17 @@ export class LinkRepoDto {
   @IsString()
   @IsNotEmpty({ message: 'projectId, repoOwner, and repoName are required.' })
   @MaxLength(120)
+  @Matches(GITHUB_SLUG_REGEX, {
+    message: 'repoOwner may only contain alphanumeric characters, dots, underscores, and hyphens.',
+  })
   repoOwner!: string;
 
   @IsString()
   @IsNotEmpty({ message: 'projectId, repoOwner, and repoName are required.' })
   @MaxLength(120)
+  @Matches(GITHUB_SLUG_REGEX, {
+    message: 'repoName may only contain alphanumeric characters, dots, underscores, and hyphens.',
+  })
   repoName!: string;
 
   @IsOptional()

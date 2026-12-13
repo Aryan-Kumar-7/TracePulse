@@ -21,7 +21,7 @@ import {
 import type { Incident, IncidentStatus } from '@/lib/types';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
-import { cn, formatMs, formatPercent, timeAgo } from '@/lib/utils';
+import { cn, formatMs, formatPercent, timeAgo, toSafeHttpUrl } from '@/lib/utils';
 import { Button } from '@/components/ui/Button';
 import { IncidentStatusBadge, SeverityBadge } from '@/components/ui/Badge';
 import { useToast } from '@/components/ui/Toast';
@@ -159,9 +159,9 @@ export function IncidentDetailPanel({
           </div>
 
           <div className="flex items-center gap-2 flex-wrap">
-            {incident.githubIssueUrl ? (
+            {toSafeHttpUrl(incident.githubIssueUrl) ? (
               <a
-                href={incident.githubIssueUrl}
+                href={toSafeHttpUrl(incident.githubIssueUrl)!}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-zinc-900 hover:bg-zinc-800 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-white border border-border transition-colors shadow-sm"
@@ -170,7 +170,7 @@ export function IncidentDetailPanel({
                 <span>Issue #{incident.githubIssueNumber}</span>
                 <ExternalLink className="h-3 w-3 opacity-70" />
               </a>
-            ) : (
+            ) : !incident.githubIssueUrl ? (
               <Button
                 type="button"
                 variant="outline"
@@ -181,7 +181,7 @@ export function IncidentDetailPanel({
               >
                 {isCreatingIssue ? 'Opening...' : 'Create GitHub Issue'}
               </Button>
-            )}
+            ) : null}
 
             {incident.traceId && onViewTrace && (
               <Button
@@ -316,17 +316,17 @@ export function IncidentDetailPanel({
               )}
             </div>
           </div>
-          {incident.suspectCommitUrl && (
-            <a
-              href={incident.suspectCommitUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 text-[11px] font-semibold text-purple-700 dark:text-purple-300 hover:underline transition-colors shrink-0"
-            >
-              <span>View Commit</span>
-              <ArrowUpRight className="h-3 w-3" />
-            </a>
-          )}
+              {toSafeHttpUrl(incident.suspectCommitUrl) && (
+                <a
+                  href={toSafeHttpUrl(incident.suspectCommitUrl)!}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-1 text-[11px] font-semibold text-purple-700 dark:text-purple-300 hover:underline transition-colors shrink-0"
+                >
+                  <span>View Commit</span>
+                  <ArrowUpRight className="h-3 w-3" />
+                </a>
+              )}
         </div>
       )}
 
@@ -364,9 +364,9 @@ export function IncidentDetailPanel({
               )}
             </div>
           </div>
-          {incident.suspectDeployment.deployUrl && (
+          {toSafeHttpUrl(incident.suspectDeployment.deployUrl) && (
             <a
-              href={incident.suspectDeployment.deployUrl}
+              href={toSafeHttpUrl(incident.suspectDeployment.deployUrl)!}
               target="_blank"
               rel="noopener noreferrer"
               className="inline-flex items-center gap-1 text-[11px] font-semibold text-indigo-700 dark:text-indigo-300 hover:underline transition-colors shrink-0"
@@ -385,9 +385,9 @@ export function IncidentDetailPanel({
             <span>Automated AI Synthesis (Gemini / Heuristic Engine)</span>
           </div>
           <div className="flex items-center gap-2 flex-wrap">
-            {incident.githubIssueUrl ? (
+            {toSafeHttpUrl(incident.githubIssueUrl) ? (
               <a
-                href={incident.githubIssueUrl}
+                href={toSafeHttpUrl(incident.githubIssueUrl)!}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-zinc-900 hover:bg-zinc-800 dark:bg-zinc-800 dark:hover:bg-zinc-700 text-white border border-border transition-colors shadow-sm"
@@ -396,7 +396,7 @@ export function IncidentDetailPanel({
                 <span>Issue #{incident.githubIssueNumber}</span>
                 <ExternalLink className="h-3 w-3 opacity-70" />
               </a>
-            ) : (
+            ) : !incident.githubIssueUrl ? (
               <Button
                 type="button"
                 variant="outline"
@@ -407,7 +407,7 @@ export function IncidentDetailPanel({
               >
                 {isCreatingIssue ? 'Opening Issue...' : 'Create GitHub Issue'}
               </Button>
-            )}
+            ) : null}
 
             {incident.traceId && onViewTrace && (
               <Button

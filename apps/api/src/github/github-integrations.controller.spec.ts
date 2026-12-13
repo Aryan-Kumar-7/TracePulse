@@ -1,22 +1,29 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { ForbiddenException, BadRequestException } from '@nestjs/common';
+import { ForbiddenException, BadRequestException, UnauthorizedException } from '@nestjs/common';
 import { GUARDS_METADATA } from '@nestjs/common/constants';
 import { GithubIntegrationsController } from './github-integrations.controller';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
+import { CryptoService } from '../common/crypto.service';
 
 describe('GithubIntegrationsController', () => {
   let controller: GithubIntegrationsController;
   let mockPrisma: any;
   let mockGithubAppService: any;
   let mockGithubService: any;
+  let mockRedis: any;
+  let redisStore: Map<string, string>;
+  let cryptoService: CryptoService;
 
-  const user1 = { id: 'user-1', email: 'alice@example.com' };
+  const user1 = { id: 'user-1', email: 'alice@example.com', role: 'ADMIN' };
 
   beforeEach(() => {
+    redisStore = new Map();
+    cryptoService = new CryptoService();
+
     mockPrisma = {
       project: {
         findUnique: vi.fn(),
-        findFirst: vi.fn(),
+        findFirst: vi.fn().mockResolvedValue(null),
         update: vi.fn(),
       },
       githubInstallation: {
@@ -24,13 +31,25 @@ describe('GithubIntegrationsController', () => {
       },
     };
 
+    mockRedis = {
+      setWithTtl: vi.fn(async (k: string, v: string) => {
+        redisStore.set(k, v);
+      }),
+      getAndDelete: vi.fn(async (k: string) => {
+        const val = redisStore.get(k) ?? null;
+        redisStore.delete(k);
+        return val;
+      }),
+    };
+
     mockGithubAppService = {
       isAppConfigured: vi.fn().mockReturnValue(true),
       getAppSlug: vi.fn().mockReturnValue('tracepulse-apm'),
       getInstallUrl: vi
         .fn()
-        .mockReturnValue(
-          'https://github.com/apps/tracepulse-apm/installations/new?state=proj-1',
+        .mockImplementation(
+          (state?: string) =>
+            `https://github.com/apps/tracepulse-apm/installations/new${state ? `?state=${encodeURIComponent(state)}` : ''}`,
         ),
       getInstallationAccessToken: vi.fn().mockResolvedValue('ghs_ephemeral_token'),
       getInstallationDetails: vi.fn().mockResolvedValue({
@@ -80,6 +99,9 @@ describe('GithubIntegrationsController', () => {
       mockPrisma,
       mockGithubAppService,
       mockGithubService,
+      undefined,
+      mockRedis,
+      cryptoService,
     );
   });
 
@@ -129,11 +151,21 @@ describe('GithubIntegrationsController', () => {
     );
   });
 
-  it('handleInstallation validates state ownership and links installation to owned project', async () => {
+  it('handleInstallation validates signed Redis state ownership and links installation to owned project', async () => {
+    mockPrisma.project.findFirst.mockResolvedValueOnce({
+      id: 'proj-1',
+      ownerId: 'user-1',
+    });
+    const status = await controller.getStatus(user1);
+    const signedState = decodeURIComponent(
+      new URL(status.installUrl!).searchParams.get('state')!,
+    );
+
     mockPrisma.project.findUnique.mockResolvedValue({
       id: 'proj-1',
       ownerId: 'user-1',
     });
+    mockPrisma.project.findFirst.mockResolvedValueOnce(null);
     mockPrisma.githubInstallation.upsert.mockResolvedValue({
       installationId: 9999,
       accountLogin: 'AcmeCorp',
@@ -145,7 +177,7 @@ describe('GithubIntegrationsController', () => {
 
     const result = await controller.handleInstallation(user1, {
       installationId: 9999,
-      state: 'proj-1',
+      state: signedState,
     });
 
     expect(mockPrisma.githubInstallation.upsert).toHaveBeenCalledTimes(1);
@@ -155,29 +187,83 @@ describe('GithubIntegrationsController', () => {
     });
     expect(result.repositories).toHaveLength(1);
     expect(result.repositories[0].name).toBe('backend-api');
+
+    // Replay of consumed single-use state must be rejected
+    await expect(
+      controller.handleInstallation(user1, {
+        installationId: 9999,
+        state: signedState,
+      }),
+    ).rejects.toThrow(UnauthorizedException);
   });
 
-  it('handleInstallation rejects state pointing to another user project', async () => {
-    mockPrisma.project.findUnique.mockResolvedValue({
+  it('handleInstallation rejects forged/missing state, cross-user state, and hijacked installationId', async () => {
+    await expect(
+      controller.handleInstallation(user1, {
+        installationId: 9999,
+        state: 'unsigned-proj-other',
+      }),
+    ).rejects.toThrow(UnauthorizedException);
+
+    // State issued for user-2 cannot be redeemed by user-1
+    mockPrisma.project.findUnique.mockResolvedValueOnce({
       id: 'proj-other',
       ownerId: 'user-2',
     });
+    const statusUser2 = await controller.getStatus(
+      { id: 'user-2', email: 'bob@example.com' },
+      'proj-other',
+    );
+    const user2State = decodeURIComponent(
+      new URL(statusUser2.installUrl!).searchParams.get('state')!,
+    );
 
     await expect(
       controller.handleInstallation(user1, {
         installationId: 9999,
-        state: 'proj-other',
+        state: user2State,
+      }),
+    ).rejects.toThrow(ForbiddenException);
+
+    // Valid state for user-1, but installationId already belongs to user-2
+    mockPrisma.project.findFirst.mockResolvedValueOnce({
+      id: 'proj-1',
+      ownerId: 'user-1',
+    });
+    const statusUser1 = await controller.getStatus(user1);
+    const user1State = decodeURIComponent(
+      new URL(statusUser1.installUrl!).searchParams.get('state')!,
+    );
+    mockPrisma.project.findUnique.mockResolvedValueOnce({
+      id: 'proj-1',
+      ownerId: 'user-1',
+    });
+    mockPrisma.project.findFirst.mockResolvedValueOnce({ id: 'proj-other-tenant' });
+
+    await expect(
+      controller.handleInstallation(user1, {
+        installationId: 9999,
+        state: user1State,
       }),
     ).rejects.toThrow(ForbiddenException);
     expect(mockPrisma.githubInstallation.upsert).not.toHaveBeenCalled();
   });
 
-  it('handleInstallation rejects mismatched projectId and state', async () => {
+  it('handleInstallation rejects mismatched projectId and signed state', async () => {
+    mockPrisma.project.findFirst.mockResolvedValueOnce({
+      id: 'proj-1',
+      ownerId: 'user-1',
+    });
+    const status = await controller.getStatus(user1);
+    const signedState = decodeURIComponent(
+      new URL(status.installUrl!).searchParams.get('state')!,
+    );
+
     await expect(
       controller.handleInstallation(user1, {
         installationId: 9999,
-        projectId: 'proj-1',
-        state: 'proj-2',
+        projectId: 'proj-2',
+        state: signedState,
       }),
     ).rejects.toThrow(BadRequestException);
   });

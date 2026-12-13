@@ -3,7 +3,7 @@
 import React, { useId, useState } from 'react';
 import ReactMarkdown from 'react-markdown';
 import { AlertTriangle, Check, Copy, Terminal } from 'lucide-react';
-import { cn } from '@/lib/utils';
+import { cn, toSafeHttpUrl } from '@/lib/utils';
 import { Checkbox } from '@/components/ui/checkbox';
 
 export interface MarkdownPostMortemProps {
@@ -114,7 +114,24 @@ export function MarkdownPostMortem({ content }: MarkdownPostMortemProps) {
   return (
     <div className="prose dark:prose-invert max-w-none text-foreground/90 space-y-4 text-xs sm:text-sm leading-relaxed">
       <ReactMarkdown
+        urlTransform={(url) => toSafeHttpUrl(url) ?? ''}
         components={{
+          a: ({ href, children }) => {
+            const safeHref = toSafeHttpUrl(href);
+            if (!safeHref) {
+              return <span className="text-muted-foreground">{children}</span>;
+            }
+            return (
+              <a
+                href={safeHref}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-primary underline underline-offset-2 hover:opacity-80"
+              >
+                {children}
+              </a>
+            );
+          },
           h1: ({ children }) => (
             <h1 className="text-lg sm:text-xl font-extrabold tracking-tight text-foreground pb-2.5 border-b border-border/80 flex items-center gap-2">
               {children}

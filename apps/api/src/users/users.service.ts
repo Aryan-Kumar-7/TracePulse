@@ -7,6 +7,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import * as bcrypt from 'bcryptjs';
+import * as crypto from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
 import { UpdateRoleDto } from './dto/update-role.dto';
 import { UpdateProfileDto } from './dto/update-profile.dto';
@@ -157,7 +158,8 @@ export class UsersService {
       throw new ConflictException(`User with email "${email}" is already registered.`);
     }
 
-    const tempPasswordHash = await bcrypt.hash('TracePulse_Welcome_123!', 10);
+    const temporaryPassword = `tp_${crypto.randomBytes(12).toString('base64url')}`;
+    const tempPasswordHash = await bcrypt.hash(temporaryPassword, 10);
 
     const user = await this.prisma.user.create({
       data: {
@@ -200,7 +202,7 @@ export class UsersService {
         createdAt: user.createdAt,
       },
       project,
-      temporaryPassword: 'TracePulse_Welcome_123!',
+      temporaryPassword,
     };
   }
 }

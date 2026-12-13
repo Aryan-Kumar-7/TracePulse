@@ -144,104 +144,37 @@ export class GithubOAuthService {
       );
     }
 
-    const githubId = String(ghUser.id);
-    const login = ghUser.login;
-    const name = ghUser.name || login;
-    const avatarUrl = ghUser.avatar_url;
-
-    let verifiedEmail = ghUser.email;
-    if (!verifiedEmail) {
-      try {
-        const emailRes = await this.fetchWithTimeout(
-          'https://api.github.com/user/emails',
-          {
-            headers: {
-              Authorization: `Bearer ${cleanToken}`,
-              Accept: 'application/vnd.github.v3+json',
-              'User-Agent': 'TracePulse-APM',
-            },
-          },
-        );
-        if (emailRes.ok) {
-          const emails = await emailRes.json();
-          const primary = emails.find((e: any) => e.primary && e.verified);
-          if (primary) {
-            verifiedEmail = primary.email;
-          }
-        }
-      } catch {
-        // Fallback to noreply address
-      }
+    if (!ghUser?.id || !ghUser?.login) {
+      throw new UnauthorizedException('Invalid GitHub user profile received.');
     }
 
-    const email =
-      verifiedEmail ||
-      `${login.toLowerCase().replace(/[^a-z0-9]/g, '-')}@users.noreply.github.com`;
+    const githubId = String(ghUser.id);
+    const login = String(ghUser.login);
+    const displayName = ghUser.name || login;
+    const email = await this.resolveVerifiedGithubEmail(cleanToken, ghUser);
 
-    let user = await this.prisma.user.findFirst({
-      where: {
-        OR: [{ githubId }, { email }],
-      },
-      include: { projects: true },
+    const result = await this.upsertGithubAuthenticatedUser({
+      githubId,
+      login,
+      displayName,
+      avatarUrl: ghUser.avatar_url || null,
+      email,
     });
 
-    let project: any;
-
-    if (user) {
-      user = await this.prisma.user.update({
-        where: { id: user.id },
-        data: {
-          githubId,
-          avatarUrl: avatarUrl || user.avatarUrl,
-          name: user.name || name,
-        },
-        include: { projects: true },
-      });
-
-      if (user.projects.length > 0) {
-        project = user.projects[0];
-      } else {
-        const provisioned = await this.projectProvisioning.provisionDefaultProject(
-          user.id,
-          name,
-          login,
-        );
-        project = provisioned.project;
-      }
-    } else {
-      user = await this.prisma.user.create({
-        data: {
-          email,
-          name,
-          githubId,
-          avatarUrl,
-          role: 'ADMIN',
-        },
-        include: { projects: true },
-      });
-
-      const provisioned = await this.projectProvisioning.provisionDefaultProject(
-        user.id,
-        name,
-        login,
-      );
-      project = provisioned.project;
-    }
-
     const token = this.tokenService.signToken({
-      sub: user.id,
-      email: user.email,
-      role: user.role,
+      sub: result.user.id,
+      email: result.user.email,
+      role: result.user.role,
     });
 
     this.logger.log(
-      `Real GitHub token authentication verified successfully for ${user.email} (@${login}, id=${githubId})`,
+      `Real GitHub token authentication verified successfully for ${result.user.email} (@${login}, id=${githubId})`,
     );
 
     return {
       token,
-      user: this.tokenService.sanitizeUser(user),
-      project,
+      user: this.tokenService.sanitizeUser(result.user),
+      project: result.project,
     };
   }
 
@@ -599,9 +532,47 @@ export class GithubOAuthService {
     const displayName = profile.name || profile.login;
     const email = await this.resolveVerifiedGithubEmail(accessToken, profile);
 
-    let result: { user: any; project: any };
+    const result = await this.upsertGithubAuthenticatedUser({
+      githubId,
+      login: profile.login,
+      displayName,
+      avatarUrl: profile.avatar_url || null,
+      email,
+    });
+
+    const token = this.tokenService.signToken({
+      sub: result.user.id,
+      email: result.user.email,
+      role: result.user.role,
+    });
+
+    this.logger.log(
+      `GitHub OAuth login successful for ${result.user.email} (@${profile.login})`,
+    );
+
+    return {
+      token,
+      user: this.tokenService.sanitizeUser(result.user),
+      project: result.project,
+    };
+  }
+
+  /**
+   * Resolves or safely provisions a GitHub-authenticated user in a transaction,
+   * rejecting silent account takeover when an email matches a password account
+   * or a different GitHub identity.
+   */
+  private async upsertGithubAuthenticatedUser(input: {
+    githubId: string;
+    login: string;
+    displayName: string;
+    avatarUrl: string | null;
+    email: string;
+  }): Promise<{ user: any; project: any }> {
+    const { githubId, login, displayName, avatarUrl, email } = input;
+
     try {
-      result = await this.prisma.$transaction(async (tx) => {
+      return await this.prisma.$transaction(async (tx) => {
         const existingByGithub = await tx.user.findUnique({
           where: { githubId },
           include: { projects: { orderBy: { createdAt: 'asc' } } },
@@ -611,7 +582,7 @@ export class GithubOAuthService {
           const updatedUser = await tx.user.update({
             where: { id: existingByGithub.id },
             data: {
-              avatarUrl: profile.avatar_url || existingByGithub.avatarUrl,
+              avatarUrl: avatarUrl || existingByGithub.avatarUrl,
               name: existingByGithub.name || displayName,
             },
             include: { projects: { orderBy: { createdAt: 'asc' } } },
@@ -624,7 +595,7 @@ export class GithubOAuthService {
                   await this.projectProvisioning.provisionDefaultProject(
                     updatedUser.id,
                     displayName,
-                    profile.login,
+                    login,
                     tx,
                   )
                 ).project;
@@ -654,7 +625,7 @@ export class GithubOAuthService {
             where: { id: existingByEmail.id },
             data: {
               githubId,
-              avatarUrl: profile.avatar_url || existingByEmail.avatarUrl,
+              avatarUrl: avatarUrl || existingByEmail.avatarUrl,
               name: existingByEmail.name || displayName,
             },
             include: { projects: { orderBy: { createdAt: 'asc' } } },
@@ -667,7 +638,7 @@ export class GithubOAuthService {
                   await this.projectProvisioning.provisionDefaultProject(
                     linkedUser.id,
                     displayName,
-                    profile.login,
+                    login,
                     tx,
                   )
                 ).project;
@@ -680,7 +651,7 @@ export class GithubOAuthService {
             email,
             name: displayName,
             githubId,
-            avatarUrl: profile.avatar_url || null,
+            avatarUrl,
             role: Role.MEMBER,
           },
         });
@@ -689,7 +660,7 @@ export class GithubOAuthService {
           await this.projectProvisioning.provisionDefaultProject(
             createdUser.id,
             displayName,
-            profile.login,
+            login,
             tx,
           );
 
@@ -703,21 +674,5 @@ export class GithubOAuthService {
       }
       throw err;
     }
-
-    const token = this.tokenService.signToken({
-      sub: result.user.id,
-      email: result.user.email,
-      role: result.user.role,
-    });
-
-    this.logger.log(
-      `GitHub OAuth login successful for ${result.user.email} (@${profile.login})`,
-    );
-
-    return {
-      token,
-      user: this.tokenService.sanitizeUser(result.user),
-      project: result.project,
-    };
   }
 }

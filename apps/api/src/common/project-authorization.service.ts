@@ -128,7 +128,7 @@ export class ProjectAuthorizationService {
     const cleanProjectId = requestedProjectId?.trim() || undefined;
 
     const globalDefaultProject =
-      typeof this.prisma.project.findFirst === 'function'
+      typeof this.prisma.project?.findFirst === 'function'
         ? await this.prisma.project.findFirst({
             orderBy: { createdAt: 'asc' },
             select: { id: true },
@@ -139,9 +139,7 @@ export class ProjectAuthorizationService {
       id: string;
       slug?: string | null;
     }): boolean =>
-      project.slug === 'default' ||
-      project.slug === 'default-project' ||
-      (globalDefaultProject ? globalDefaultProject.id === project.id : false);
+      Boolean(globalDefaultProject && globalDefaultProject.id === project.id);
 
     if (cleanProjectId) {
       const project = await this.prisma.project.findUnique({

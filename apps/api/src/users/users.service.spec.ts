@@ -126,6 +126,8 @@ describe('UsersService', () => {
       expect(res.user.email).toBe('newbie@tracepulse.io');
       expect(res.project.id).toBe('p-new');
       expect(res.temporaryPassword).toBeDefined();
+      expect(res.temporaryPassword).not.toBe('TracePulse_Welcome_123!');
+      expect(res.temporaryPassword).toMatch(/^tp_[A-Za-z0-9_-]{12,}$/);
     });
   });
 });

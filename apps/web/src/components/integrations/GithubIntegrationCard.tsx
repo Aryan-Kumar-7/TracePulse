@@ -21,7 +21,7 @@ import {
 } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth-context';
-import { cn, timeAgo } from '@/lib/utils';
+import { cn, timeAgo, toSafeHttpUrl } from '@/lib/utils';
 import type {
   GithubCommitItem,
   GithubIntegrationStatus,
@@ -154,11 +154,10 @@ export function GithubIntegrationCard({
     if (authLoading) return;
 
     if (installationIdParam) {
-      const targetProjectId = stateParam || projectId;
-      if (!targetProjectId) {
+      if (!stateParam) {
         setFeedback({
           type: 'error',
-          text: 'No project selected to link this GitHub App installation.',
+          text: 'Missing GitHub installation state. Please restart GitHub App connection from Settings.',
         });
         setIsLoading(false);
         return;
@@ -169,12 +168,13 @@ export function GithubIntegrationCard({
           setIsLoading(true);
           const res = await api.installGithubApp(
             Number(installationIdParam),
-            targetProjectId,
-            stateParam || undefined,
+            undefined,
+            stateParam,
           );
 
-          if (stateParam && projectId !== stateParam) {
-            const matchedProject = projects.find((p) => p.id === stateParam);
+          const linkedProjectId = res.project?.id;
+          if (linkedProjectId && projectId !== linkedProjectId) {
+            const matchedProject = projects.find((p) => p.id === linkedProjectId);
             if (matchedProject) setActiveProject(matchedProject);
           }
 
@@ -188,7 +188,7 @@ export function GithubIntegrationCard({
             description: `Authorized @${res.installation.accountLogin}. Select a repository below.`,
           });
           router.replace('/settings/integrations');
-          await loadStatus(targetProjectId);
+          await loadStatus(linkedProjectId || projectId);
         } catch (err: any) {
           setFeedback({
             type: 'error',
@@ -534,15 +534,17 @@ export function GithubIntegrationCard({
                         </div>
                       </div>
 
-                      <a
-                        href={commit.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline shrink-0"
-                      >
-                        <span>View</span>
-                        <ArrowUpRight className="h-3 w-3" />
-                      </a>
+                      {toSafeHttpUrl(commit.url) && (
+                        <a
+                          href={toSafeHttpUrl(commit.url)!}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="inline-flex items-center gap-1 text-xs font-medium text-primary hover:underline shrink-0"
+                        >
+                          <span>View</span>
+                          <ArrowUpRight className="h-3 w-3" />
+                        </a>
+                      )}
                     </div>
                   ))}
                 </div>

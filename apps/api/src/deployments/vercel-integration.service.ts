@@ -186,11 +186,16 @@ export class VercelIntegrationService {
       );
     }
 
-    const parsedState = JSON.parse(storedRaw) as {
+    let parsedState: {
       userId: string;
       projectId: string;
       codeVerifier?: string;
     };
+    try {
+      parsedState = JSON.parse(storedRaw);
+    } catch {
+      throw new UnauthorizedException('Corrupted Vercel OAuth state payload.');
+    }
 
     const project = await this.projectAuth.verifyProjectOwnership(
       parsedState.projectId,
@@ -306,6 +311,7 @@ export class VercelIntegrationService {
           `https://api.vercel.com/v2/teams/${encodeURIComponent(teamId)}`,
           {
             headers: { Authorization: `Bearer ${accessToken}` },
+            signal: AbortSignal.timeout(API_TIMEOUT_MS),
           },
         );
         if (res.ok) {
@@ -318,6 +324,7 @@ export class VercelIntegrationService {
 
       const userRes = await fetch('https://api.vercel.com/v2/user', {
         headers: { Authorization: `Bearer ${accessToken}` },
+        signal: AbortSignal.timeout(API_TIMEOUT_MS),
       });
       if (userRes.ok) {
         const data = (await userRes.json()) as any;
@@ -348,12 +355,20 @@ export class VercelIntegrationService {
       'You do not have permission to manage integrations for this project.',
     );
 
-    const userRes = await fetch('https://api.vercel.com/v2/user', {
-      headers: {
-        Authorization: `Bearer ${token}`,
-        Accept: 'application/json',
-      },
-    });
+    let userRes: Response;
+    try {
+      userRes = await fetch('https://api.vercel.com/v2/user', {
+        headers: {
+          Authorization: `Bearer ${token}`,
+          Accept: 'application/json',
+        },
+        signal: AbortSignal.timeout(API_TIMEOUT_MS),
+      });
+    } catch {
+      throw new BadGatewayException(
+        'Timed out or failed to reach Vercel API while verifying token.',
+      );
+    }
 
     if (!userRes.ok) {
       throw new UnauthorizedException(
@@ -428,15 +443,23 @@ export class VercelIntegrationService {
       params.set('teamId', project.vercelInstallation.teamId);
     }
 
-    const res = await fetch(
-      `https://api.vercel.com/v9/projects?${params.toString()}`,
-      {
-        headers: {
-          Authorization: `Bearer ${token}`,
-          Accept: 'application/json',
+    let res: Response;
+    try {
+      res = await fetch(
+        `https://api.vercel.com/v9/projects?${params.toString()}`,
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+            Accept: 'application/json',
+          },
+          signal: AbortSignal.timeout(API_TIMEOUT_MS),
         },
-      },
-    );
+      );
+    } catch {
+      throw new BadGatewayException(
+        'Timed out or failed to reach Vercel API while listing projects.',
+      );
+    }
 
     if (!res.ok) {
       const text = await res.text().catch(() => '');

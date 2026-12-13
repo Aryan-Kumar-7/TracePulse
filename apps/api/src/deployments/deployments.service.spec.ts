@@ -260,10 +260,17 @@ describe('DeploymentsService', () => {
 
     expect(mockPrisma.apiKey.findUnique).toHaveBeenCalledWith({
       where: { keyHash: hashApiKey(rawKey) },
-      select: { id: true, projectId: true },
+      select: { id: true, projectId: true, rateLimit: true },
     });
     expect(res.projectId).toBe('proj-1');
     expect(res.externalDeployId).toBe('gh-run-42');
+
+    const xssRes = await service.ingestGenericDeployment(rawKey, {
+      externalDeployId: 'gh-run-43',
+      serviceName: 'checkout-service',
+      deployUrl: 'javascript:alert(1)',
+    });
+    expect(xssRes.deployUrl).toBeNull();
   });
 
   it('syncs deployments from Render API using encrypted per-project token', async () => {

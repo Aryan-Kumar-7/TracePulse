@@ -71,26 +71,37 @@ export class RenderIntegrationService {
       'You do not have permission to manage integrations for this project.',
     );
 
+    const RENDER_API_TIMEOUT_MS = 10_000;
     const headers = {
       Authorization: `Bearer ${apiKey}`,
       Accept: 'application/json',
     };
 
-    const ownersRes = await fetch(
-      'https://api.render.com/v1/owners?limit=1',
-      { headers },
-    );
-
-    if (!ownersRes.ok) {
-      const svcCheck = await fetch(
-        'https://api.render.com/v1/services?limit=1',
-        { headers },
+    let ownersRes: Response;
+    try {
+      ownersRes = await fetch(
+        'https://api.render.com/v1/owners?limit=1',
+        { headers, signal: AbortSignal.timeout(RENDER_API_TIMEOUT_MS) },
       );
-      if (!svcCheck.ok) {
-        throw new UnauthorizedException(
-          `Invalid Render API key (HTTP ${ownersRes.status}).`,
+
+      if (!ownersRes.ok) {
+        const svcCheck = await fetch(
+          'https://api.render.com/v1/services?limit=1',
+          { headers, signal: AbortSignal.timeout(RENDER_API_TIMEOUT_MS) },
         );
+        if (!svcCheck.ok) {
+          throw new UnauthorizedException(
+            `Invalid Render API key (HTTP ${ownersRes.status}).`,
+          );
+        }
       }
+    } catch (err) {
+      if (err instanceof UnauthorizedException) {
+        throw err;
+      }
+      throw new BadGatewayException(
+        'Timed out or failed to reach Render API while verifying key.',
+      );
     }
 
     let accountName = 'Render Workspace';
@@ -163,12 +174,20 @@ export class RenderIntegrationService {
       project.renderInstallation.apiTokenEncrypted,
     );
 
-    const res = await fetch('https://api.render.com/v1/services?limit=50', {
-      headers: {
-        Authorization: `Bearer ${token}`,
-        Accept: 'application/json',
-      },
-    });
+    let res: Response;
+    try {
+      res = await fetch('https://api.render.com/v1/services?limit=50', {
+        headers: {
+          Authorization: `Bearer ${token}`,
+          Accept: 'application/json',
+        },
+        signal: AbortSignal.timeout(10_000),
+      });
+    } catch {
+      throw new BadGatewayException(
+        'Timed out or failed to reach Render API while listing services.',
+      );
+    }
 
     if (!res.ok) {
       const text = await res.text().catch(() => '');

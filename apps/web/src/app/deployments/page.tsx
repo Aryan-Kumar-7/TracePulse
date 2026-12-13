@@ -27,7 +27,7 @@ import type {
   DeployProvider,
   DeployStatus,
 } from '@/lib/types';
-import { cn, formatDateTime, timeAgo } from '@/lib/utils';
+import { cn, formatDateTime, timeAgo, toSafeHttpUrl } from '@/lib/utils';
 import { Button } from '@/components/ui/Button';
 import { Card } from '@/components/ui/card';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -592,9 +592,9 @@ export default function DeploymentsPage() {
                         </div>
                       </div>
 
-                      {dep.deployUrl && (
+                      {toSafeHttpUrl(dep.deployUrl) && (
                         <a
-                          href={dep.deployUrl}
+                          href={toSafeHttpUrl(dep.deployUrl)!}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-border bg-secondary/60 hover:bg-secondary text-xs font-semibold text-primary transition-colors"

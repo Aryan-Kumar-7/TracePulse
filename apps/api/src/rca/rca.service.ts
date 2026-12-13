@@ -1,4 +1,4 @@
-import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { PrismaService } from '../prisma/prisma.service';
 import { SpanTreeService } from './span-tree.service';
 import { ClickHouseProjectScope } from './trace-search-query';
@@ -298,9 +298,16 @@ Traffic volume or error rate spiked beyond safe operating bounds. ClickHouse rec
     }
 
     // Fetch spans for trace (scoped to incident's project)
-    const isDefaultProject =
-      incident.project?.slug === 'default' ||
-      incident.project?.slug === 'default-project';
+    const globalDefaultProject =
+      typeof this.prisma.project?.findFirst === 'function'
+        ? await this.prisma.project.findFirst({
+            orderBy: { createdAt: 'asc' },
+            select: { id: true },
+          })
+        : null;
+    const isDefaultProject = Boolean(
+      globalDefaultProject && globalDefaultProject.id === incident.projectId,
+    );
     const spans = await this.spanTreeService.getTraceSpans(traceId, {
       projectIds: [incident.projectId],
       includeLegacyDefault: isDefaultProject,
@@ -464,7 +471,7 @@ Traffic volume or error rate spiked beyond safe operating bounds. ClickHouse rec
     const targetContext = await this.resolveGithubTargetContext(incident.project);
 
     if (!this.githubService.isConfigured(targetContext)) {
-      throw new Error(
+      throw new BadRequestException(
         'GitHub integration is not configured. Please connect a GitHub App in Settings or set GITHUB_TOKEN.',
       );
     }

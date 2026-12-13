@@ -110,5 +110,21 @@ describe('OTLP Normalizer', () => {
 
       expect(span.statusCode).toBe('ERROR');
     });
+
+    it('handles malformed non-numeric nano timestamps gracefully without throwing SyntaxError', () => {
+      const span = normalizeOtlpSpan(
+        {
+          traceId: '5b8aa5a2d2c872e8321cf37308d69df2',
+          spanId: '1111222233334444',
+          name: 'GET /malformed-ts',
+          startTimeUnixNano: 'not-a-number' as any,
+          endTimeUnixNano: '1.5e10' as any,
+        },
+        'payment-service',
+        {},
+      );
+      expect(span.durationMs).toBe(0);
+      expect(span.startTime).toBeTruthy();
+    });
   });
 });

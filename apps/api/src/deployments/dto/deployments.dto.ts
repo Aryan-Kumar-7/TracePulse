@@ -5,6 +5,7 @@ import {
   IsObject,
   IsOptional,
   IsString,
+  IsUrl,
   MaxLength,
   MinLength,
 } from 'class-validator';
@@ -105,6 +106,10 @@ export class IngestDeploymentDto {
   @IsOptional()
   @IsString()
   @MaxLength(500)
+  @IsUrl(
+    { protocols: ['http', 'https'], require_protocol: true },
+    { message: 'deployUrl must be a valid http:// or https:// URL.' },
+  )
   deployUrl?: string;
 
   @IsOptional()

@@ -11,12 +11,14 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
+import { RolesGuard } from '../auth/roles.guard';
+import { Roles } from '../auth/roles.decorator';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { InAppNotificationsService } from './in-app-notifications.service';
 import { MarkAllReadDto } from './dto/mark-all-read.dto';
 
 @Controller(['notifications', 'v1/notifications'])
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, RolesGuard)
 export class NotificationsController {
   constructor(
     private readonly inAppNotifications: InAppNotificationsService,
@@ -45,6 +47,7 @@ export class NotificationsController {
    * Marks a single in-app notification as read.
    */
   @Patch(':id/read')
+  @Roles('ADMIN', 'MEMBER')
   async markAsRead(@CurrentUser() user: any, @Param('id') id: string) {
     return this.inAppNotifications.markInAppNotificationRead(id, user.id);
   }
@@ -53,6 +56,7 @@ export class NotificationsController {
    * Marks all unread in-app notifications as read for an owned project (or all owned projects).
    */
   @Post('read-all')
+  @Roles('ADMIN', 'MEMBER')
   @HttpCode(HttpStatus.OK)
   async markAllAsRead(
     @CurrentUser() user: any,

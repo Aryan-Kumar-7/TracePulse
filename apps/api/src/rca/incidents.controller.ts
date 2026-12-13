@@ -19,11 +19,13 @@ import { RcaService } from './rca.service';
 import { IncidentChatService } from './incident-chat.service';
 import { IncidentStatus } from '@prisma/client';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
+import { RolesGuard } from '../auth/roles.guard';
+import { Roles } from '../auth/roles.decorator';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { SendChatMessageDto, UpdateIncidentStatusDto } from './dto/incidents.dto';
 
 @Controller(['incidents', 'v1/incidents'])
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, RolesGuard)
 export class IncidentsController {
   private readonly projectAuth: ProjectAuthorizationService;
 
@@ -95,7 +97,11 @@ export class IncidentsController {
       where.serviceName = serviceName;
     }
 
-    const take = limit ? Math.min(parseInt(limit, 10) || 50, 100) : 50;
+    const parsedLimit = limit ? parseInt(limit, 10) : 50;
+    const take = Math.min(
+      Math.max(Number.isFinite(parsedLimit) && parsedLimit > 0 ? parsedLimit : 50, 1),
+      100,
+    );
 
     return this.prisma.incident.findMany({
       where,
@@ -130,6 +136,7 @@ export class IncidentsController {
    * Manually re-triggers AI Root Cause Analysis diagnosis for a specific incident.
    */
   @Post(':id/diagnose')
+  @Roles('ADMIN', 'MEMBER')
   @HttpCode(HttpStatus.OK)
   async diagnoseIncident(
     @CurrentUser() user: any,
@@ -144,6 +151,7 @@ export class IncidentsController {
    * Creates an official GitHub Issue for an incident with the AI post-mortem report.
    */
   @Post(':id/github-issue')
+  @Roles('ADMIN', 'MEMBER')
   @HttpCode(HttpStatus.OK)
   async createGithubIssue(
     @CurrentUser() user: any,
@@ -157,6 +165,7 @@ export class IncidentsController {
    * Updates an incident's status (e.g. marking it RESOLVED or reopening it).
    */
   @Patch(':id/status')
+  @Roles('ADMIN', 'MEMBER')
   async updateIncidentStatus(
     @CurrentUser() user: any,
     @Param('id') id: string,
@@ -186,6 +195,7 @@ export class IncidentsController {
    * Submits a follow-up question to the grounded AI investigator and persists both turns.
    */
   @Post(':id/chat')
+  @Roles('ADMIN', 'MEMBER')
   @HttpCode(HttpStatus.OK)
   async sendIncidentChatMessage(
     @CurrentUser() user: any,
@@ -200,6 +210,7 @@ export class IncidentsController {
    * Clears the persisted AI investigator chat thread for an incident.
    */
   @Delete(':id/chat')
+  @Roles('ADMIN', 'MEMBER')
   async clearIncidentChat(
     @CurrentUser() user: any,
     @Param('id') id: string,

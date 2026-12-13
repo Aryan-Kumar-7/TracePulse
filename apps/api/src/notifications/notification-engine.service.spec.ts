@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest';
-import { ForbiddenException, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { AlertSeverity, NotificationChannelType } from '@prisma/client';
 import { NotificationEngineService } from './notification-engine.service';
 import {
@@ -358,5 +358,30 @@ describe('NotificationEngineService', () => {
       }),
       expect.objectContaining({ eventType: 'INCIDENT_RESOLVED' }),
     );
+  });
+
+  it('rejects setting slackChannelId via updateChannel when Slack workspace is not connected', async () => {
+    mockPrisma.notificationChannel.findUnique.mockResolvedValueOnce({
+      id: 'chan-1',
+      projectId: 'proj-1',
+      type: NotificationChannelType.SLACK,
+      project: {
+        id: 'proj-1',
+        name: 'Core',
+        slug: 'core',
+        ownerId: 'user-1',
+        slackInstallation: null,
+      },
+    });
+
+    await expect(
+      service.updateChannel(
+        'chan-1',
+        'user-1',
+        { slackChannelId: 'C_UNCONNECTED' },
+        NotificationChannelType.SLACK,
+      ),
+    ).rejects.toThrow(BadRequestException);
+    expect(mockPrisma.notificationChannel.update).not.toHaveBeenCalled();
   });
 });

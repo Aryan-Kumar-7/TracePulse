@@ -89,6 +89,48 @@ describe('Common Core Services', () => {
         projectIds: ['proj-user'],
         includeLegacyDefault: false,
       });
+
+      // Even if a user-created project has slug 'default-project', it must NOT receive legacy default spans
+      // unless its id matches the globalDefaultProject.id
+      mockPrisma.project.findFirst.mockResolvedValueOnce({ id: 'proj-global-default' });
+      mockPrisma.project.findUnique.mockResolvedValueOnce({
+        id: 'proj-spoofed-slug',
+        slug: 'default-project',
+        ownerId: 'user-1',
+      });
+      const spoofedScope = await authz.resolveUserProjectScope(
+        'user-1',
+        'proj-spoofed-slug',
+      );
+      expect(spoofedScope).toEqual({
+        projectIds: ['proj-spoofed-slug'],
+        includeLegacyDefault: false,
+      });
+    });
+
+    it('fails fast in CryptoService production mode when secrets are missing', () => {
+      const prevEnv = process.env.NODE_ENV;
+      const prevEnc = process.env.NOTIFICATION_ENCRYPTION_KEY;
+      const prevJwt = process.env.JWT_SECRET;
+      process.env.NODE_ENV = 'production';
+      delete process.env.NOTIFICATION_ENCRYPTION_KEY;
+      delete process.env.JWT_SECRET;
+
+      try {
+        const prodMissing = new ConfigService({});
+        const prodCrypto = new CryptoService(prodMissing);
+        expect(() => prodCrypto.getEncryptionSecret()).toThrow(
+          /Missing required production encryption key/,
+        );
+        expect(() => prodCrypto.getStateSigningSecret()).toThrow(
+          /Missing required production state signing secret/,
+        );
+      } finally {
+        if (prevEnv !== undefined) process.env.NODE_ENV = prevEnv;
+        else delete process.env.NODE_ENV;
+        if (prevEnc !== undefined) process.env.NOTIFICATION_ENCRYPTION_KEY = prevEnc;
+        if (prevJwt !== undefined) process.env.JWT_SECRET = prevJwt;
+      }
     });
   });
 
@@ -151,6 +193,9 @@ describe('Common Core Services', () => {
         }),
       ).rejects.toThrow('Gemini HTTP 400');
       expect(global.fetch).toHaveBeenCalledTimes(1);
+      const [calledUrl, calledInit] = (global.fetch as any).mock.calls[0];
+      expect(calledUrl).not.toContain('key=');
+      expect(calledInit.headers['x-goog-api-key']).toBe('gem-key');
     });
   });
 });

@@ -14,6 +14,8 @@ import {
 } from '@nestjs/common';
 import { DeployProvider } from '@prisma/client';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
+import { RolesGuard } from '../auth/roles.guard';
+import { Roles } from '../auth/roles.decorator';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { DeploymentsService } from './deployments.service';
 import {
@@ -91,7 +93,8 @@ export class DeploymentsController {
    * Creates a new per-project Render/Vercel/Custom deployment connection.
    */
   @Post('connections')
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('ADMIN', 'MEMBER')
   async createConnection(
     @CurrentUser() user: any,
     @Body() dto: CreateDeployConnectionDto,
@@ -103,7 +106,8 @@ export class DeploymentsController {
    * Updates display name, external service ID, enabled status, or encrypted API token.
    */
   @Patch('connections/:id')
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('ADMIN', 'MEMBER')
   async updateConnection(
     @CurrentUser() user: any,
     @Param('id') id: string,
@@ -121,7 +125,8 @@ export class DeploymentsController {
    * Reveals the decrypted webhook signing secret to the owning user.
    */
   @Get('connections/:id/secret')
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('ADMIN', 'MEMBER')
   async revealSecret(@CurrentUser() user: any, @Param('id') id: string) {
     return this.deploymentsService.revealConnectionSecret(user.id, id);
   }
@@ -131,7 +136,8 @@ export class DeploymentsController {
    */
   @Post('connections/:id/rotate-secret')
   @HttpCode(HttpStatus.OK)
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('ADMIN', 'MEMBER')
   async rotateSecret(@CurrentUser() user: any, @Param('id') id: string) {
     return this.deploymentsService.rotateConnectionSecret(user.id, id);
   }
@@ -141,7 +147,8 @@ export class DeploymentsController {
    */
   @Post('connections/:id/sync')
   @HttpCode(HttpStatus.OK)
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('ADMIN', 'MEMBER')
   async syncConnection(@CurrentUser() user: any, @Param('id') id: string) {
     return this.deploymentsService.syncConnection(user.id, id);
   }
@@ -151,7 +158,8 @@ export class DeploymentsController {
    */
   @Post('connections/:id/test')
   @HttpCode(HttpStatus.OK)
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('ADMIN', 'MEMBER')
   async testConnection(@CurrentUser() user: any, @Param('id') id: string) {
     return this.deploymentsService.testConnection(user.id, id);
   }
@@ -160,7 +168,8 @@ export class DeploymentsController {
    * Deletes a deployment connection.
    */
   @Delete('connections/:id')
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('ADMIN', 'MEMBER')
   async deleteConnection(@CurrentUser() user: any, @Param('id') id: string) {
     return this.deploymentsService.deleteConnection(user.id, id);
   }

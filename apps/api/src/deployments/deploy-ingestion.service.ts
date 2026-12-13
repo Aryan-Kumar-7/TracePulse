@@ -15,8 +15,11 @@ import {
 } from '@prisma/client';
 import { DeploymentItem } from '@tracepulse/shared';
 import { PrismaService } from '../prisma/prisma.service';
+import { RedisService } from '../redis/redis.service';
 import { CryptoService } from '../common/crypto.service';
 import { ProjectAuthorizationService } from '../common/project-authorization.service';
+import { checkRateLimit } from '../common/rate-limit.guard';
+import { sanitizeHttpUrl } from '../common/url-safety.util';
 import { hashApiKey } from '../auth/api-key.util';
 import { IngestDeploymentDto } from './dto/deployments.dto';
 import { ParsedDeploymentEvent } from './deploy-webhook.util';
@@ -39,6 +42,7 @@ export class DeployIngestionService {
     private readonly registry: DeployProviderRegistry,
     @Optional() cryptoService?: CryptoService,
     @Optional() projectAuth?: ProjectAuthorizationService,
+    @Optional() private readonly redisService?: RedisService,
   ) {
     this.cryptoService = cryptoService ?? new CryptoService(this.configService);
     this.projectAuth = projectAuth ?? new ProjectAuthorizationService(this.prisma);
@@ -129,12 +133,21 @@ export class DeployIngestionService {
     const keyHash = hashApiKey(key);
     const apiKey = await this.prisma.apiKey.findUnique({
       where: { keyHash },
-      select: { id: true, projectId: true },
+      select: { id: true, projectId: true, rateLimit: true },
     });
 
     if (!apiKey) {
       throw new UnauthorizedException(
         'Invalid or revoked TracePulse API Key. Check your x-tracepulse-key header.',
+      );
+    }
+
+    if (apiKey.rateLimit && apiKey.rateLimit > 0) {
+      await checkRateLimit(
+        this.redisService,
+        `ratelimit:apikey:${apiKey.id}`,
+        apiKey.rateLimit,
+        60,
       );
     }
 
@@ -160,7 +173,7 @@ export class DeployIngestionService {
       commitMessage: dto.commitMessage?.trim() || null,
       commitAuthor: dto.commitAuthor?.trim() || null,
       branch: dto.branch?.trim() || null,
-      deployUrl: dto.deployUrl?.trim() || null,
+      deployUrl: sanitizeHttpUrl(dto.deployUrl) || null,
       deployedAt: safeDeployedAt,
       metadata: dto.metadata,
     });

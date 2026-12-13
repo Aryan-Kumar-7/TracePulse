@@ -287,6 +287,38 @@ describe('AuthService', () => {
 
       global.fetch = originalFetch;
     });
+
+    it('rejects PAT login email takeover against existing password-protected user', async () => {
+      const originalFetch = global.fetch;
+      global.fetch = vi.fn().mockResolvedValueOnce({
+        ok: true,
+        json: async () => ({
+          id: 999001,
+          login: 'attacker',
+          name: 'Attacker',
+          avatar_url: null,
+          email: 'victim@tracepulse.io',
+        }),
+      });
+
+      mockPrisma.user.findUnique
+        .mockResolvedValueOnce(null) // not found by githubId
+        .mockResolvedValueOnce({
+          id: 'victim-1',
+          email: 'victim@tracepulse.io',
+          passwordHash: '$2a$10$hash',
+          githubId: null,
+          role: 'ADMIN',
+          projects: [],
+        });
+
+      await expect(
+        service.verifyAndLoginWithGithubToken('ghp_attacker_token'),
+      ).rejects.toThrow(ConflictException);
+      expect(mockPrisma.user.update).not.toHaveBeenCalled();
+
+      global.fetch = originalFetch;
+    });
   });
 
   describe('GitHub OAuth Phase 1 (State, Verified Email, Safe Linking, Role)', () => {

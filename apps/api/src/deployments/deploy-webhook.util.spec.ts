@@ -110,7 +110,7 @@ describe('deploy-webhook.util', () => {
       ).toBe(false);
     });
 
-    it('rejects invalid Render signatures', () => {
+    it('rejects invalid Render signatures and Svix signatures missing timestamp/id headers', () => {
       expect(
         verifyRenderSignature(
           rawBody,
@@ -120,6 +120,20 @@ describe('deploy-webhook.util', () => {
       ).toBe(false);
       expect(
         verifyRenderSignature(rawBody, {}, 'tp_whsec_render_secret'),
+      ).toBe(false);
+
+      const rawKey = crypto.randomBytes(24);
+      const svixSecret = `whsec_${rawKey.toString('base64')}`;
+      const v1Sig = crypto
+        .createHmac('sha256', rawKey)
+        .update(rawBody.toString('utf8'), 'utf8')
+        .digest('base64');
+      expect(
+        verifyRenderSignature(
+          rawBody,
+          { webhookSignature: `v1,${v1Sig}` },
+          svixSecret,
+        ),
       ).toBe(false);
     });
   });
@@ -154,6 +168,18 @@ describe('deploy-webhook.util', () => {
       expect(parsed.commitAuthor).toBe('Aryan Kumar');
       expect(parsed.branch).toBe('main');
       expect(parsed.deployUrl).toBe('https://tracepulse-web-prod.vercel.app');
+
+      const xssPayload = parseVercelWebhookPayload({
+        type: 'deployment.succeeded',
+        payload: {
+          deployment: {
+            id: 'dpl_xss',
+            name: 'web',
+            url: 'javascript:alert(1)',
+          },
+        },
+      });
+      expect(xssPayload.deployUrl).toBeNull();
     });
 
     it('maps deployment.created, deployment.error, and deployment.canceled statuses', () => {

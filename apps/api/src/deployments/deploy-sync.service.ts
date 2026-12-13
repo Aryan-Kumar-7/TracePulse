@@ -188,7 +188,14 @@ export class DeploySyncService implements OnModuleInit, OnModuleDestroy {
       );
     }
 
-    let apiToken = this.cryptoService.decrypt(conn.apiTokenEncrypted!);
+    let apiToken: string;
+    try {
+      apiToken = this.cryptoService.decrypt(conn.apiTokenEncrypted!);
+    } catch {
+      throw new BadRequestException(
+        'Stored API token could not be decrypted. Reconnect or update the API token.',
+      );
+    }
     if (adapter.prepareSyncToken) {
       apiToken = await adapter.prepareSyncToken(conn, apiToken);
     }

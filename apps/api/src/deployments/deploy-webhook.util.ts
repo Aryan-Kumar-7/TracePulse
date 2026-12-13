@@ -1,5 +1,6 @@
 import * as crypto from 'crypto';
 import { DeployStatus } from '@prisma/client';
+import { sanitizeHttpUrl } from '../common/url-safety.util';
 
 export interface ParsedDeploymentEvent {
   externalDeployId: string;
@@ -52,11 +53,7 @@ function timingSafeEqualString(a: string, b: string): boolean {
 }
 
 function normalizeUrl(raw: unknown): string | null {
-  if (typeof raw !== 'string') return null;
-  const trimmed = raw.trim();
-  if (!trimmed) return null;
-  if (/^https?:\/\//i.test(trimmed)) return trimmed;
-  return `https://${trimmed}`;
+  return sanitizeHttpUrl(raw, { allowBareHostname: true });
 }
 
 function normalizeDate(raw: unknown): Date {
@@ -165,21 +162,22 @@ export function verifyRenderSignature(
 
   // 2. Check Svix-style `webhook-signature`
   if (headers.webhookSignature) {
+    if (!headers.webhookId || !headers.webhookTimestamp) {
+      return false;
+    }
+
     const rawStr = Buffer.isBuffer(rawBody) ? rawBody.toString('utf8') : rawBody;
     const keyBytes = decodeSvixOrRawSecret(secret);
 
-    let signedContent = rawStr;
-    if (headers.webhookId && headers.webhookTimestamp) {
-      const tsSeconds = Number(headers.webhookTimestamp);
-      if (!Number.isFinite(tsSeconds)) {
-        return false;
-      }
-      // Reject replay timestamps outside ±5 minutes window
-      if (Math.abs(nowMs / 1000 - tsSeconds) > 300) {
-        return false;
-      }
-      signedContent = `${headers.webhookId}.${headers.webhookTimestamp}.${rawStr}`;
+    const tsSeconds = Number(headers.webhookTimestamp);
+    if (!Number.isFinite(tsSeconds)) {
+      return false;
     }
+    // Reject replay timestamps outside ±5 minutes window
+    if (Math.abs(nowMs / 1000 - tsSeconds) > 300) {
+      return false;
+    }
+    const signedContent = `${headers.webhookId}.${headers.webhookTimestamp}.${rawStr}`;
 
     const expectedBase64 = crypto
       .createHmac('sha256', keyBytes)

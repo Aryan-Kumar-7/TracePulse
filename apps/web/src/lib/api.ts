@@ -39,11 +39,43 @@ import type {
 const API_BASE_URL =
   process.env.NEXT_PUBLIC_API_URL || 'http://localhost:4000';
 
+const NON_SESSION_401_PATHS = [
+  '/v1/auth/login',
+  '/v1/auth/register',
+  '/v1/auth/github/token',
+  '/v1/auth/github/link',
+  '/v1/auth/me',
+  '/v1/integrations/deployments/vercel/connect-token',
+  '/v1/integrations/deployments/render/connect',
+];
+
+export class ApiError extends Error {
+  constructor(
+    public readonly status: number,
+    message: string,
+  ) {
+    super(message);
+    this.name = 'ApiError';
+  }
+}
+
 class ApiClient {
   private baseUrl: string;
+  private unauthorizedHandler: (() => void) | null = null;
 
   constructor(baseUrl: string) {
     this.baseUrl = baseUrl.replace(/\/+$/, '');
+  }
+
+  setUnauthorizedHandler(handler: (() => void) | null) {
+    this.unauthorizedHandler = handler;
+  }
+
+  private shouldTriggerSessionExpiredRedirect(path: string): boolean {
+    const normalizedPath = path.split('?')[0];
+    return !NON_SESSION_401_PATHS.some((prefix) =>
+      normalizedPath.startsWith(prefix),
+    );
   }
 
   private async request<T>(path: string, options?: RequestInit): Promise<T> {
@@ -74,7 +106,20 @@ class ApiClient {
         } catch {
           // ignore json parse error
         }
-        throw new Error(errorMsg);
+
+        if (res.status === 401 && this.shouldTriggerSessionExpiredRedirect(path)) {
+          if (this.unauthorizedHandler) {
+            this.unauthorizedHandler();
+          } else if (
+            typeof window !== 'undefined' &&
+            !window.location.pathname.startsWith('/login') &&
+            !window.location.pathname.startsWith('/register')
+          ) {
+            window.location.replace('/login');
+          }
+        }
+
+        throw new ApiError(res.status, errorMsg);
       }
 
       return (await res.json()) as T;
@@ -107,7 +152,10 @@ class ApiClient {
       return await this.request<ServiceMetrics[]>(
         `/anomalies/metrics?${qs}`,
       );
-    } catch {
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 401) {
+        throw err;
+      }
       // Fallback to legacy moving-window route if needed
       return this.request<ServiceMetrics[]>(
         `/v1/metrics/moving-window?${qs}`,

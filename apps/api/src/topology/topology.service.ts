@@ -7,6 +7,7 @@ import { ServiceMapResponse, TopologyWindowMinutes } from '@tracepulse/shared';
 import { ClickHouseService } from '../clickhouse/clickhouse.service';
 import { ProjectAuthorizationService } from '../common/project-authorization.service';
 import { PrismaService } from '../prisma/prisma.service';
+import { buildClickHouseProjectScopeSql } from '../rca/trace-search-query';
 import {
   buildServiceTopologyGraph,
   ClickHouseTopologyEdgeRow,
@@ -49,75 +50,60 @@ export class TopologyService {
     const windowMinutes = normalizeTopologyWindow(params.minutes);
     const includeExternal = params.includeExternal ?? true;
 
-    const {
-      resolvedProjectId,
-      projectIdsForPrisma,
-      includeUntaggedSpans,
-      isPrimaryProject,
-    } = await this.resolveProjectScope(params.userId, params.projectId);
-
-    let spanProjectFilter = this.buildClickHouseProjectFilter(
-      resolvedProjectId,
-      includeUntaggedSpans,
+    const scope = await this.projectAuth.resolveUserProjectScope(
+      params.userId,
+      params.projectId,
     );
+
+    const resolvedProjectId = params.projectId?.trim()
+      ? scope.projectIds[0] ?? null
+      : scope.projectIds[0] ?? null;
+
+    if (scope.projectIds.length === 0) {
+      return buildServiceTopologyGraph({
+        windowMinutes,
+        projectId: null,
+        includeExternal,
+        serviceRows: [],
+        edgeRows: [],
+        virtualRows: [],
+        alertRules: [],
+        openIncidentCounts: {},
+      });
+    }
 
     const queryParams: Record<string, unknown> = {
       windowMinutes,
       parentWindowMinutes: windowMinutes + 1,
-      ...(resolvedProjectId ? { projectId: resolvedProjectId } : {}),
     };
+    const spanProjectFilter = buildClickHouseProjectScopeSql(
+      scope,
+      queryParams,
+      'topology',
+    );
 
-    let serviceRows = await this.queryServiceMetrics(spanProjectFilter, queryParams);
-
-    // If the user's primary project has no project-scoped spans yet, gracefully fall back
-    // to the global default project (used by unauthenticated OTLP traffic / pnpm simulate).
-    let effectivePrismaProjectIds = projectIdsForPrisma;
-    if (serviceRows.length === 0 && isPrimaryProject && resolvedProjectId) {
-      const globalDefaultProject = await this.prisma.project.findFirst({
-        orderBy: { createdAt: 'asc' },
-        select: { id: true },
-      });
-
-      if (globalDefaultProject && globalDefaultProject.id !== resolvedProjectId) {
-        queryParams.projectId = globalDefaultProject.id;
-        spanProjectFilter = this.buildClickHouseProjectFilter(
-          globalDefaultProject.id,
-          true,
-        );
-        serviceRows = await this.queryServiceMetrics(spanProjectFilter, queryParams);
-        if (serviceRows.length > 0) {
-          effectivePrismaProjectIds = Array.from(
-            new Set([...projectIdsForPrisma, globalDefaultProject.id]),
-          );
-        }
-      }
-    }
-
-    const [edgeRows, virtualRows, alertRules, openIncidents] =
+    const [serviceRows, edgeRows, virtualRows, alertRules, openIncidents] =
       await Promise.all([
+        this.queryServiceMetrics(spanProjectFilter, queryParams),
         this.queryServiceEdges(spanProjectFilter, queryParams),
         includeExternal
           ? this.queryVirtualDependencies(spanProjectFilter, queryParams)
           : Promise.resolve([]),
-        effectivePrismaProjectIds.length > 0
-          ? this.prisma.alertRule.findMany({
-              where: {
-                projectId: { in: effectivePrismaProjectIds },
-                status: 'ACTIVE',
-              },
-              select: { serviceName: true, metric: true, threshold: true },
-            })
-          : Promise.resolve([]),
-        effectivePrismaProjectIds.length > 0
-          ? this.prisma.incident.groupBy({
-              by: ['serviceName'],
-              where: {
-                projectId: { in: effectivePrismaProjectIds },
-                status: { in: ['OPEN', 'INVESTIGATING'] },
-              },
-              _count: { _all: true },
-            })
-          : Promise.resolve([]),
+        this.prisma.alertRule.findMany({
+          where: {
+            projectId: { in: scope.projectIds },
+            status: 'ACTIVE',
+          },
+          select: { serviceName: true, metric: true, threshold: true },
+        }),
+        this.prisma.incident.groupBy({
+          by: ['serviceName'],
+          where: {
+            projectId: { in: scope.projectIds },
+            status: { in: ['OPEN', 'INVESTIGATING'] },
+          },
+          _count: { _all: true },
+        }),
       ]);
 
     const openIncidentCounts: Record<string, number> = {};
@@ -135,67 +121,6 @@ export class TopologyService {
       alertRules,
       openIncidentCounts,
     });
-  }
-
-  private async resolveProjectScope(
-    userId: string,
-    requestedProjectId?: string,
-  ): Promise<{
-    resolvedProjectId: string | null;
-    projectIdsForPrisma: string[];
-    includeUntaggedSpans: boolean;
-    isPrimaryProject: boolean;
-  }> {
-    if (requestedProjectId) {
-      const project = await this.projectAuth.verifyProjectOwnership(
-        requestedProjectId,
-        userId,
-        'You do not have permission to view topology for this project.',
-      );
-
-      // Allow legacy untagged ClickHouse spans if this is the user's primary/oldest project
-      const oldestProject = await this.prisma.project.findFirst({
-        where: { ownerId: userId },
-        orderBy: { createdAt: 'asc' },
-        select: { id: true },
-      });
-
-      const isPrimaryProject =
-        oldestProject?.id === project.id ||
-        project.slug === 'default' ||
-        project.slug === 'default-project';
-
-      return {
-        resolvedProjectId: project.id,
-        projectIdsForPrisma: [project.id],
-        includeUntaggedSpans: isPrimaryProject,
-        isPrimaryProject,
-      };
-    }
-
-    const userProjects = await this.prisma.project.findMany({
-      where: { ownerId: userId },
-      orderBy: { createdAt: 'asc' },
-      select: { id: true },
-    });
-
-    return {
-      resolvedProjectId: userProjects[0]?.id ?? null,
-      projectIdsForPrisma: userProjects.map((p) => p.id),
-      includeUntaggedSpans: true,
-      isPrimaryProject: true,
-    };
-  }
-
-  private buildClickHouseProjectFilter(
-    projectId: string | null,
-    includeUntaggedSpans: boolean,
-  ): string {
-    if (!projectId) return '';
-    if (includeUntaggedSpans) {
-      return `AND (project_id = {projectId:String} OR (project_id IN ('default', '') AND attributes['project.id'] IN ('', 'default', {projectId:String})))`;
-    }
-    return `AND (project_id = {projectId:String} OR (project_id IN ('default', '') AND attributes['project.id'] = {projectId:String}))`;
   }
 
   private async queryServiceMetrics(

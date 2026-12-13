@@ -206,7 +206,20 @@ export class IncidentChatService {
     }
 
     try {
-      const spans = await this.spanTreeService.getTraceSpans(traceId);
+      const globalDefaultProject =
+        typeof this.prisma.project?.findFirst === 'function'
+          ? await this.prisma.project.findFirst({
+              orderBy: { createdAt: 'asc' },
+              select: { id: true },
+            })
+          : null;
+      const includeLegacyDefault = Boolean(
+        globalDefaultProject && globalDefaultProject.id === incident.projectId,
+      );
+      const spans = await this.spanTreeService.getTraceSpans(traceId, {
+        projectIds: [incident.projectId],
+        includeLegacyDefault,
+      });
       if (!spans || spans.length === 0) {
         return {
           incident,

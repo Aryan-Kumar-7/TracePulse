@@ -333,4 +333,13 @@ describe('IncidentChatService', () => {
     expect(reply.assistantMessage.content).toContain('dpl_999');
     expect(reply.assistantMessage.content).toContain('4m');
   });
+
+  it('scopes getTraceSpans in loadIncidentContext to the incident projectId', async () => {
+    const spy = vi.spyOn(spanTreeService, 'getTraceSpans');
+    await service.loadIncidentContext(baseIncident);
+    expect(spy).toHaveBeenCalledWith(baseIncident.traceId, {
+      projectIds: [baseIncident.projectId],
+      includeLegacyDefault: false,
+    });
+  });
 });

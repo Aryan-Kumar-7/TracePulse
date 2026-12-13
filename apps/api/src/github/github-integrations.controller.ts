@@ -9,17 +9,23 @@ import {
   BadRequestException,
   ForbiddenException,
   NotFoundException,
+  UnauthorizedException,
   Logger,
   Optional,
   UseGuards,
 } from '@nestjs/common';
+import * as crypto from 'crypto';
 import { PrismaService } from '../prisma/prisma.service';
+import { RedisService } from '../redis/redis.service';
+import { CryptoService } from '../common/crypto.service';
 import { ProjectAuthorizationService } from '../common/project-authorization.service';
 import { GithubAppService } from './github-app.service';
 import { GithubService } from './github.service';
 import { resolveProjectGithubContext } from './github-context.util';
 import { GithubTargetContext } from './github.types';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
+import { RolesGuard } from '../auth/roles.guard';
+import { Roles } from '../auth/roles.decorator';
 import { CurrentUser } from '../auth/current-user.decorator';
 import {
   DisconnectRepoDto,
@@ -29,19 +35,26 @@ import {
 
 export { DisconnectRepoDto, InstallCallbackDto, LinkRepoDto };
 
+const GITHUB_INSTALL_STATE_PREFIX = 'github:install:state:';
+const GITHUB_INSTALL_STATE_TTL_SECONDS = 600;
+
 @Controller(['integrations/github', 'v1/integrations/github'])
-@UseGuards(JwtAuthGuard)
+@UseGuards(JwtAuthGuard, RolesGuard)
 export class GithubIntegrationsController {
   private readonly logger = new Logger(GithubIntegrationsController.name);
   private readonly projectAuth: ProjectAuthorizationService;
+  private readonly cryptoService: CryptoService;
 
   constructor(
     private readonly prisma: PrismaService,
     private readonly githubAppService: GithubAppService,
     private readonly githubService: GithubService,
     @Optional() projectAuth?: ProjectAuthorizationService,
+    @Optional() private readonly redisService?: RedisService,
+    @Optional() cryptoService?: CryptoService,
   ) {
     this.projectAuth = projectAuth ?? new ProjectAuthorizationService(this.prisma);
+    this.cryptoService = cryptoService ?? new CryptoService();
   }
 
   private async resolveOwnedProject(userId: string, projectId?: string) {
@@ -90,9 +103,21 @@ export class GithubIntegrationsController {
       projectId,
     );
 
-    const installUrl = isAppConfigured
-      ? this.githubAppService.getInstallUrl(project?.id)
-      : null;
+    let installUrl: string | null = null;
+    if (isAppConfigured) {
+      if (project && this.redisService) {
+        const nonce = crypto.randomBytes(24).toString('hex');
+        await this.redisService.setWithTtl(
+          `${GITHUB_INSTALL_STATE_PREFIX}${nonce}`,
+          JSON.stringify({ userId: user.id, projectId: project.id }),
+          GITHUB_INSTALL_STATE_TTL_SECONDS,
+        );
+        const signedState = `${nonce}.${this.cryptoService.signNonce(nonce)}`;
+        installUrl = this.githubAppService.getInstallUrl(signedState);
+      } else if (!project) {
+        installUrl = this.githubAppService.getInstallUrl();
+      }
+    }
 
     return {
       isAppConfigured,
@@ -122,9 +147,11 @@ export class GithubIntegrationsController {
 
   /**
    * Callback handler when a user completes the GitHub App installation flow on GitHub.
-   * Validates project ownership via `projectId` / `state` before linking the installation.
+   * Validates HMAC-signed single-use state bound to `(userId, projectId)` and verifies
+   * installation ownership before linking.
    */
   @Post('install')
+  @Roles('ADMIN', 'MEMBER')
   async handleInstallation(
     @CurrentUser() user: any,
     @Body() body: InstallCallbackDto,
@@ -141,21 +168,68 @@ export class GithubIntegrationsController {
     }
 
     const bodyProjectId = body.projectId?.trim();
-    const stateProjectId = body.state?.trim();
+    const rawState = body.state?.trim();
 
-    if (bodyProjectId && stateProjectId && bodyProjectId !== stateProjectId) {
+    if (!rawState || !this.redisService) {
+      throw new UnauthorizedException(
+        'Missing or unverifiable GitHub App installation state. Please restart installation from Settings.',
+      );
+    }
+
+    const nonce = this.cryptoService.verifySignedState(rawState, 'GitHub');
+    const storedRaw = await this.redisService.getAndDelete(
+      `${GITHUB_INSTALL_STATE_PREFIX}${nonce}`,
+    );
+
+    if (!storedRaw) {
+      throw new UnauthorizedException(
+        'GitHub App installation session expired or already used. Please restart installation from Settings.',
+      );
+    }
+
+    let parsedState: { userId?: string; projectId?: string };
+    try {
+      parsedState = JSON.parse(storedRaw);
+    } catch {
+      throw new UnauthorizedException('Corrupted GitHub installation state payload.');
+    }
+
+    if (!parsedState?.userId || !parsedState?.projectId) {
+      throw new UnauthorizedException('Invalid GitHub installation state payload.');
+    }
+
+    if (parsedState.userId !== user.id) {
+      throw new ForbiddenException(
+        'GitHub App installation state does not belong to the authenticated user.',
+      );
+    }
+
+    if (bodyProjectId && bodyProjectId !== parsedState.projectId) {
       throw new BadRequestException('Mismatched projectId and state parameter.');
     }
 
-    const requestedProjectId = bodyProjectId || stateProjectId || undefined;
     const targetProject = await this.resolveOwnedProject(
       user.id,
-      requestedProjectId,
+      parsedState.projectId,
     );
 
     if (!targetProject) {
       throw new NotFoundException(
         'No project found for the authenticated user to link this GitHub installation.',
+      );
+    }
+
+    // Prevent hijacking a GitHub App installation already bound to another tenant
+    const existingOtherOwnerProject = await this.prisma.project.findFirst({
+      where: {
+        githubInstallationId: installationId,
+        ownerId: { not: user.id },
+      },
+      select: { id: true },
+    });
+    if (existingOtherOwnerProject) {
+      throw new ForbiddenException(
+        'This GitHub App installation is already linked to another account.',
       );
     }
 
@@ -274,6 +348,7 @@ export class GithubIntegrationsController {
    * Links a selected repository and default branch to an owned project.
    */
   @Put('link-repo')
+  @Roles('ADMIN', 'MEMBER')
   async linkRepository(
     @CurrentUser() user: any,
     @Body() body: LinkRepoDto,
@@ -411,6 +486,7 @@ export class GithubIntegrationsController {
    * Disconnects the GitHub repository and installation from an owned project.
    */
   @Post('disconnect')
+  @Roles('ADMIN', 'MEMBER')
   async disconnect(
     @CurrentUser() user: any,
     @Body() body: DisconnectRepoDto,

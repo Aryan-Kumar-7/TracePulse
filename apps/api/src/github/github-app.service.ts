@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { BadGatewayException, BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import * as crypto from 'crypto';
 import {
@@ -149,8 +149,8 @@ export class GithubAppService {
 
       if (!res.ok) {
         const errorText = await res.text().catch(() => '');
-        throw new Error(
-          `Failed to exchange installation token for ID ${installationId} (HTTP ${res.status}): ${errorText}`,
+        throw new BadGatewayException(
+          `Failed to exchange installation token for ID ${installationId} (HTTP ${res.status}): ${errorText.slice(0, 200)}`,
         );
       }
 
@@ -193,7 +193,14 @@ export class GithubAppService {
 
       if (!res.ok) {
         const err = await res.text().catch(() => '');
-        throw new Error(`Failed to fetch installation details (HTTP ${res.status}): ${err}`);
+        if (res.status === 404) {
+          throw new BadRequestException(
+            `GitHub App installation #${installationId} was not found.`,
+          );
+        }
+        throw new BadGatewayException(
+          `Failed to fetch installation details (HTTP ${res.status}): ${err.slice(0, 200)}`,
+        );
       }
 
       const data = (await res.json()) as any;
@@ -233,7 +240,9 @@ export class GithubAppService {
 
       if (!res.ok) {
         const err = await res.text().catch(() => '');
-        throw new Error(`Failed to fetch installation repositories (HTTP ${res.status}): ${err}`);
+        throw new BadGatewayException(
+          `Failed to fetch installation repositories (HTTP ${res.status}): ${err.slice(0, 200)}`,
+        );
       }
 
       const data = (await res.json()) as any;

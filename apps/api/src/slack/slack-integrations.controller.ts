@@ -17,6 +17,8 @@ import {
 import { FastifyReply } from 'fastify';
 import { NotificationChannelType } from '@prisma/client';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
+import { RolesGuard } from '../auth/roles.guard';
+import { Roles } from '../auth/roles.decorator';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { NotificationEngineService } from '../notifications/notification-engine.service';
 import { SlackOAuthMode, SlackOAuthService } from './slack-oauth.service';
@@ -50,7 +52,8 @@ export class SlackIntegrationsController {
    * Generates a 1-click Slack OAuth v2 authorization URL bound to the user's project.
    */
   @Get('oauth/url')
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('ADMIN', 'MEMBER')
   async getOAuthUrl(
     @CurrentUser() user: any,
     @Query('projectId') projectId?: string,
@@ -111,7 +114,7 @@ export class SlackIntegrationsController {
       return reply
         .status(302)
         .redirect(
-          `${frontendUrl}/settings/integrations?slack_error=${encodeURIComponent(err?.message || 'Slack connection failed')}`,
+          `${frontendUrl}/settings/integrations?slack_error=${encodeURIComponent('oauth_failed')}`,
         );
     }
   }
@@ -135,7 +138,8 @@ export class SlackIntegrationsController {
    * Disconnects the Slack workspace OAuth installation from an owned project.
    */
   @Post('disconnect')
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('ADMIN', 'MEMBER')
   @HttpCode(HttpStatus.OK)
   async disconnect(
     @CurrentUser() user: any,
@@ -180,7 +184,8 @@ export class SlackIntegrationsController {
    * Adds a Slack alert channel (either via connected OAuth workspace channel or manual webhook URL).
    */
   @Post()
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('ADMIN', 'MEMBER')
   @HttpCode(HttpStatus.CREATED)
   async createSlackChannel(
     @CurrentUser() user: any,
@@ -225,7 +230,8 @@ export class SlackIntegrationsController {
    * Updates settings or rotates the webhook URL for an owned Slack channel.
    */
   @Patch(':id')
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('ADMIN', 'MEMBER')
   async updateSlackChannel(
     @CurrentUser() user: any,
     @Param('id') id: string,
@@ -259,7 +265,8 @@ export class SlackIntegrationsController {
    * Removes an owned Slack channel subscription.
    */
   @Delete(':id')
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('ADMIN', 'MEMBER')
   async deleteSlackChannel(
     @CurrentUser() user: any,
     @Param('id') id: string,
@@ -275,7 +282,8 @@ export class SlackIntegrationsController {
    * Sends an immediate test message to verify Slack delivery.
    */
   @Post(':id/test')
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('ADMIN', 'MEMBER')
   @HttpCode(HttpStatus.OK)
   async testSlackChannel(@CurrentUser() user: any, @Param('id') id: string) {
     return this.notificationEngine.testChannel(

@@ -102,7 +102,7 @@ export class RenderDeployAdapter implements DeployProviderAdapter, OnModuleInit 
     try {
       const svcRes = await fetch(
         `https://api.render.com/v1/services/${serviceId}`,
-        { headers },
+        { headers, signal: AbortSignal.timeout(10_000) },
       );
       if (svcRes.ok) {
         const svcJson = (await svcRes.json()) as any;
@@ -116,10 +116,17 @@ export class RenderDeployAdapter implements DeployProviderAdapter, OnModuleInit 
       // Best-effort service metadata lookup
     }
 
-    const deploysRes = await fetch(
-      `https://api.render.com/v1/services/${serviceId}/deploys?limit=20`,
-      { headers },
-    );
+    let deploysRes: Response;
+    try {
+      deploysRes = await fetch(
+        `https://api.render.com/v1/services/${serviceId}/deploys?limit=20`,
+        { headers, signal: AbortSignal.timeout(10_000) },
+      );
+    } catch {
+      throw new BadGatewayException(
+        'Timed out or failed to reach Render deployments API.',
+      );
+    }
 
     if (!deploysRes.ok) {
       const bodyText = await deploysRes.text().catch(() => '');

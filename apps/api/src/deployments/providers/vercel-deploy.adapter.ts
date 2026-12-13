@@ -132,6 +132,7 @@ export class VercelDeployAdapter implements DeployProviderAdapter, OnModuleInit 
           client_secret: clientSecret,
           refresh_token: refreshToken,
         }).toString(),
+        signal: AbortSignal.timeout(10_000),
       });
 
       if (!res.ok) {
@@ -183,15 +184,23 @@ export class VercelDeployAdapter implements DeployProviderAdapter, OnModuleInit 
       params.set('projectId', conn.externalServiceId.trim());
     }
 
-    const res = await fetch(
-      `https://api.vercel.com/v6/deployments?${params.toString()}`,
-      {
-        headers: {
-          Authorization: `Bearer ${apiToken}`,
-          Accept: 'application/json',
+    let res: Response;
+    try {
+      res = await fetch(
+        `https://api.vercel.com/v6/deployments?${params.toString()}`,
+        {
+          headers: {
+            Authorization: `Bearer ${apiToken}`,
+            Accept: 'application/json',
+          },
+          signal: AbortSignal.timeout(10_000),
         },
-      },
-    );
+      );
+    } catch {
+      throw new BadGatewayException(
+        'Timed out or failed to reach Vercel deployments API.',
+      );
+    }
 
     if (!res.ok) {
       const bodyText = await res.text().catch(() => '');

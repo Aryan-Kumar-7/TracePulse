@@ -232,7 +232,7 @@ export function buildTraceSearchQueries(
 ): BuiltTraceSearchSql {
   const minutes = Math.min(Math.max(Math.floor(input.minutes ?? 60) || 60, 1), 10080);
   const limit = Math.min(Math.max(Math.floor(input.limit ?? 25) || 25, 1), 100);
-  const offset = Math.max(Math.floor(input.offset ?? 0) || 0, 0);
+  const offset = Math.min(Math.max(Math.floor(input.offset ?? 0) || 0, 0), 100_000);
 
   const parsed = parseTraceSearchQuery(input.q);
   const queryParams: Record<string, unknown> = {

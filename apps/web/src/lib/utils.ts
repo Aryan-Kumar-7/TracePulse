@@ -62,3 +62,22 @@ export function timeAgo(isoString: string | undefined | null): string {
     return '—';
   }
 }
+
+/**
+ * Validates that a URL uses http: or https: before rendering it in an `<a href>`.
+ * Rejects `javascript:`, `data:`, `vbscript:`, and malformed URLs.
+ */
+export function toSafeHttpUrl(raw: string | undefined | null): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return null;
+    }
+    return parsed.toString();
+  } catch {
+    return null;
+  }
+}

@@ -7,8 +7,10 @@ import {
   Param,
   Post,
   Req,
+  UseGuards,
 } from '@nestjs/common';
 import { FastifyRequest } from 'fastify';
+import { RateLimit, RateLimitGuard } from '../common/rate-limit.guard';
 import { DeploymentsService } from './deployments.service';
 
 type RawBodyRequest = FastifyRequest & { rawBody?: Buffer };
@@ -31,6 +33,8 @@ export class DeployWebhooksController {
    * Per-project Vercel webhook receiver verified via HMAC-SHA1 `x-vercel-signature`.
    */
   @Post('vercel/:webhookPublicId')
+  @UseGuards(RateLimitGuard)
+  @RateLimit({ limit: 120, windowSec: 60, keyPrefix: 'webhook:vercel' })
   @HttpCode(HttpStatus.OK)
   async receiveVercelWebhook(
     @Param('webhookPublicId') webhookPublicId: string,
@@ -51,6 +55,8 @@ export class DeployWebhooksController {
    * Per-project Render webhook receiver verified via Svix `webhook-signature` or `render-signature`.
    */
   @Post('render/:webhookPublicId')
+  @UseGuards(RateLimitGuard)
+  @RateLimit({ limit: 120, windowSec: 60, keyPrefix: 'webhook:render' })
   @HttpCode(HttpStatus.OK)
   async receiveRenderWebhook(
     @Param('webhookPublicId') webhookPublicId: string,

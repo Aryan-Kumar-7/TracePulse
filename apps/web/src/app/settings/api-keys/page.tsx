@@ -79,6 +79,9 @@ function ApiKeysContent() {
   useEffect(() => {
     setKeys([]);
     setError(null);
+    setNewlyCreatedKey(null);
+    setIsModalOpen(false);
+    setKeyToRevoke(null);
     fetchKeys();
   }, [fetchKeys]);
 

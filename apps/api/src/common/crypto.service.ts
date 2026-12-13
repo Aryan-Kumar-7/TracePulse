@@ -19,29 +19,57 @@ export class CryptoService {
     @Optional() private readonly configService?: ConfigService,
   ) {}
 
+  private isProductionEnv(): boolean {
+    return (
+      this.configService?.get<string>('NODE_ENV') === 'production' ||
+      this.configService?.get<string>('nodeEnv') === 'production' ||
+      process.env.NODE_ENV === 'production'
+    );
+  }
+
   /**
    * Resolves the encryption secret used to protect stored tokens, webhook URLs,
    * and signing secrets at rest.
    */
   getEncryptionSecret(): string {
-    return (
+    const configured =
       process.env.NOTIFICATION_ENCRYPTION_KEY?.trim() ||
       this.configService?.get<string>('NOTIFICATION_ENCRYPTION_KEY')?.trim() ||
       this.configService?.get<string>('auth.jwtSecret')?.trim() ||
-      process.env.JWT_SECRET?.trim() ||
-      DEV_DEFAULT_JWT_SECRET
-    );
+      process.env.JWT_SECRET?.trim();
+
+    if (configured) {
+      return configured;
+    }
+
+    if (this.isProductionEnv()) {
+      throw new Error(
+        'Missing required production encryption key: set NOTIFICATION_ENCRYPTION_KEY or JWT_SECRET.',
+      );
+    }
+
+    return DEV_DEFAULT_JWT_SECRET;
   }
 
   /**
    * Resolves the HMAC secret used to sign ephemeral OAuth state tokens.
    */
   getStateSigningSecret(): string {
-    return (
+    const configured =
       this.configService?.get<string>('auth.jwtSecret')?.trim() ||
-      process.env.JWT_SECRET?.trim() ||
-      DEV_DEFAULT_JWT_SECRET
-    );
+      process.env.JWT_SECRET?.trim();
+
+    if (configured) {
+      return configured;
+    }
+
+    if (this.isProductionEnv()) {
+      throw new Error(
+        'Missing required production state signing secret: set JWT_SECRET.',
+      );
+    }
+
+    return DEV_DEFAULT_JWT_SECRET;
   }
 
   /**

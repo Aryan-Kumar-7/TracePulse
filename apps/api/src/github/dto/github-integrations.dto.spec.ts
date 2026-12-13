@@ -39,6 +39,13 @@ describe('Controller class-validator DTOs', () => {
     });
     expect((await validate(invalidLink)).length).toBeGreaterThan(0);
 
+    const traversalLink = plainToInstance(LinkRepoDto, {
+      projectId: 'proj-1',
+      repoOwner: '../victim',
+      repoName: 'api',
+    });
+    expect((await validate(traversalLink)).length).toBeGreaterThan(0);
+
     const validDisconnect = plainToInstance(DisconnectRepoDto, {
       projectId: 'proj-1',
     });

@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Injectable,
   NotFoundException,
   Optional,
@@ -223,7 +224,14 @@ export class DeployConnectionsService {
     connectionId: string,
   ): Promise<RevealDeploySecretResponse> {
     const conn = await this.resolveOwnedConnection(connectionId, userId);
-    const plainSecret = this.cryptoService.decrypt(conn.webhookSecretEncrypted);
+    let plainSecret: string;
+    try {
+      plainSecret = this.cryptoService.decrypt(conn.webhookSecretEncrypted);
+    } catch {
+      throw new BadRequestException(
+        'Stored webhook secret could not be decrypted. Rotate the webhook secret to generate a new one.',
+      );
+    }
 
     return {
       connectionId: conn.id,

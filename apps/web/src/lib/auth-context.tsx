@@ -113,6 +113,21 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [router]);
 
   useEffect(() => {
+    api.setUnauthorizedHandler(() => {
+      setUser(null);
+      setProjects([]);
+      setActiveProjectState(null);
+      try {
+        localStorage.removeItem('tp_active_project_id');
+      } catch {}
+      if (!isPublicRouteRef.current) {
+        router.replace('/login');
+      }
+    });
+    return () => api.setUnauthorizedHandler(null);
+  }, [router]);
+
+  useEffect(() => {
     refreshUser();
   }, [refreshUser]);
 

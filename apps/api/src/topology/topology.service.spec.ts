@@ -371,34 +371,17 @@ describe('Topology Graph & Service', () => {
       expect(result.nodes[0].healthStatus).toBe('BREACH');
     });
 
-    it('falls back to global default project spans when primary user project has no project-scoped spans yet', async () => {
+    it('maintains strict multi-tenant isolation when primary user project has no spans and returns empty when user has no projects', async () => {
       mockPrisma.project.findUnique.mockResolvedValueOnce({
         id: 'user-proj-1',
         slug: 'user-proj',
         ownerId: 'user-1',
       });
-      // User's oldest project is user-proj-1, while global default project is core-default
-      mockPrisma.project.findFirst
-        .mockResolvedValueOnce({ id: 'user-proj-1' })
-        .mockResolvedValueOnce({ id: 'core-default' });
+      // Global default project belongs to another tenant (`core-default`)
+      mockPrisma.project.findFirst.mockResolvedValueOnce({ id: 'core-default' });
 
       mockClickHouseQuery
-        // Initial query for user-proj-1 returns empty
         .mockResolvedValueOnce({ json: async () => [] })
-        // Fallback query for core-default returns simulated services
-        .mockResolvedValueOnce({
-          json: async () => [
-            {
-              service_name: 'payment-service',
-              total_spans: '40',
-              error_spans: '0',
-              error_rate: '0',
-              p50_latency_ms: '18',
-              p95_latency_ms: '42',
-              p99_latency_ms: '60',
-            },
-          ],
-        })
         .mockResolvedValueOnce({ json: async () => [] })
         .mockResolvedValueOnce({ json: async () => [] });
 
@@ -408,9 +391,23 @@ describe('Topology Graph & Service', () => {
         minutes: 15,
       });
 
-      expect(mockClickHouseQuery).toHaveBeenCalledTimes(4);
-      expect(result.nodes).toHaveLength(1);
-      expect(result.nodes[0].id).toBe('payment-service');
+      // Must NOT fall back to core-default's ClickHouse spans or Prisma alertRules/incidents
+      expect(mockClickHouseQuery).toHaveBeenCalledTimes(3);
+      expect(mockPrisma.alertRule.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: expect.objectContaining({ projectId: { in: ['user-proj-1'] } }),
+        }),
+      );
+      expect(result.nodes).toEqual([]);
+
+      // When user owns zero projects, must NOT issue an unfiltered ClickHouse query
+      mockClickHouseQuery.mockClear();
+      mockPrisma.project.findFirst.mockResolvedValueOnce({ id: 'core-default' });
+      mockPrisma.project.findMany.mockResolvedValueOnce([]);
+
+      const emptyResult = await service.getServiceMap({ userId: 'user-no-projects' });
+      expect(mockClickHouseQuery).not.toHaveBeenCalled();
+      expect(emptyResult.nodes).toEqual([]);
     });
   });
 });

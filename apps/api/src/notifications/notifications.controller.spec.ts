@@ -3,6 +3,8 @@ import { ForbiddenException } from '@nestjs/common';
 import { GUARDS_METADATA } from '@nestjs/common/constants';
 import { NotificationsController } from './notifications.controller';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
+import { RolesGuard } from '../auth/roles.guard';
+import { ROLES_KEY } from '../auth/roles.decorator';
 
 describe('NotificationsController', () => {
   let controller: NotificationsController;
@@ -26,12 +28,19 @@ describe('NotificationsController', () => {
     controller = new NotificationsController(mockEngine);
   });
 
-  it('is protected by JwtAuthGuard', () => {
+  it('is protected by JwtAuthGuard and RolesGuard with ADMIN/MEMBER roles on mutations', () => {
     const guards = Reflect.getMetadata(
       GUARDS_METADATA,
       NotificationsController,
     );
     expect(guards).toContain(JwtAuthGuard);
+    expect(guards).toContain(RolesGuard);
+    expect(
+      Reflect.getMetadata(ROLES_KEY, NotificationsController.prototype.markAsRead),
+    ).toEqual(['ADMIN', 'MEMBER']);
+    expect(
+      Reflect.getMetadata(ROLES_KEY, NotificationsController.prototype.markAllAsRead),
+    ).toEqual(['ADMIN', 'MEMBER']);
   });
 
   it('delegates scoped listing, read, and read-all to NotificationEngineService', async () => {

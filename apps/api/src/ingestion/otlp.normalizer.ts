@@ -115,6 +115,21 @@ export function mapStatusCode(
   return { code, message };
 }
 
+function parseNanoTimestamp(value: unknown): bigint {
+  if (typeof value === 'bigint') return value >= 0n ? value : 0n;
+  if (typeof value === 'number') {
+    if (!Number.isFinite(value) || value < 0) return 0n;
+    return BigInt(Math.trunc(value));
+  }
+  if (typeof value === 'string') {
+    const trimmed = value.trim();
+    if (/^\d+$/.test(trimmed)) {
+      return BigInt(trimmed);
+    }
+  }
+  return 0n;
+}
+
 /**
  * Normalizes a raw OpenTelemetry span into a NormalizedSpan
  */
@@ -135,8 +150,10 @@ export function normalizeOtlpSpan(
   }
 
   // Timestamps in nanoseconds
-  const startNano = BigInt(span.startTimeUnixNano || 0);
-  const endNano = BigInt(span.endTimeUnixNano || span.startTimeUnixNano || 0);
+  const startNano = parseNanoTimestamp(span.startTimeUnixNano);
+  const endNano = parseNanoTimestamp(
+    span.endTimeUnixNano ?? span.startTimeUnixNano,
+  );
 
   const durationNs = endNano - startNano;
   const durationMs = Number(durationNs) / 1_000_000;
@@ -153,7 +170,7 @@ export function normalizeOtlpSpan(
   );
 
   const events: NormalizedEvent[] = (span.events || []).map((evt) => {
-    const evtNano = BigInt(evt.timeUnixNano || 0);
+    const evtNano = parseNanoTimestamp(evt.timeUnixNano);
     const evtMs = Number(evtNano / 1_000_000n);
     return {
       time: evtMs > 0 ? new Date(evtMs).toISOString() : startTime,

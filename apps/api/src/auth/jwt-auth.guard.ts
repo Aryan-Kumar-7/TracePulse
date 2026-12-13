@@ -59,7 +59,11 @@ export class JwtAuthGuard implements CanActivate {
     if (rawCookie) {
       const match = rawCookie.match(/(?:^|;\s*)tp_session=([^;]+)/);
       if (match) {
-        return decodeURIComponent(match[1]);
+        try {
+          return decodeURIComponent(match[1]);
+        } catch {
+          return null;
+        }
       }
     }
 

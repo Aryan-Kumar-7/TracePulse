@@ -11,6 +11,7 @@ import {
   TestDeployConnectionResponse,
 } from '@tracepulse/shared';
 import { PrismaService } from '../prisma/prisma.service';
+import { RedisService } from '../redis/redis.service';
 import { CryptoService } from '../common/crypto.service';
 import { ProjectAuthorizationService } from '../common/project-authorization.service';
 import {
@@ -50,6 +51,7 @@ export class DeploymentsService {
     @Optional() connectionsService?: DeployConnectionsService,
     @Optional() ingestionService?: DeployIngestionService,
     @Optional() syncService?: DeploySyncService,
+    @Optional() redisService?: RedisService,
   ) {
     this.cryptoService = cryptoService ?? new CryptoService(this.configService);
     const auth = projectAuth ?? new ProjectAuthorizationService(this.prisma);
@@ -76,6 +78,7 @@ export class DeploymentsService {
         activeRegistry,
         this.cryptoService,
         auth,
+        redisService,
       );
 
     this.connectionsService =

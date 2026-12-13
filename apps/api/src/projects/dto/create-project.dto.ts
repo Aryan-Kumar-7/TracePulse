@@ -9,6 +9,7 @@ export class CreateProjectDto {
 
   @IsOptional()
   @IsString()
+  @MaxLength(60, { message: 'Slug cannot exceed 60 characters.' })
   @Matches(/^[a-z0-9-]+$/, {
     message: 'Slug must contain only lowercase alphanumeric characters and hyphens.',
   })

@@ -95,4 +95,15 @@ describe('JwtAuthGuard', () => {
       UnauthorizedException,
     );
   });
+
+  it('throws UnauthorizedException instead of URIError on malformed percent-encoded tp_session cookie', async () => {
+    const req: any = {
+      headers: { cookie: 'tp_session=%E0%A4%A' },
+    };
+
+    await expect(guard.canActivate(createMockContext(req) as any)).rejects.toThrow(
+      UnauthorizedException,
+    );
+    expect(mockAuthService.verifyToken).not.toHaveBeenCalled();
+  });
 });

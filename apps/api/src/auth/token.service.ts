@@ -65,7 +65,9 @@ export class TokenService {
    * Verifies an HMAC SHA-256 signed JWT session token.
    */
   verifyToken(token: string): JwtPayload {
-    return jwt.verify(token, this.authConfig.jwtSecret) as JwtPayload;
+    return jwt.verify(token, this.authConfig.jwtSecret, {
+      algorithms: ['HS256'],
+    }) as JwtPayload;
   }
 
   /**

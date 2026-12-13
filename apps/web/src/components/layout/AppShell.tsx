@@ -133,7 +133,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }, [user]);
 
   useEffect(() => {
-    if (!isAuthPage && user) {
+    if (!user) {
+      setHealth(null);
+      setHealthLoading(true);
+      setShowHealthMenu(false);
+      setProjectMenuOpen(false);
+      return;
+    }
+    if (!isAuthPage) {
       fetchHealth();
       const interval = setInterval(fetchHealth, 20000);
       return () => clearInterval(interval);

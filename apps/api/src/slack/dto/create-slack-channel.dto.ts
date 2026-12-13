@@ -11,6 +11,7 @@ import { AlertSeverity } from '@prisma/client';
 export class CreateSlackChannelDto {
   @IsString()
   @IsNotEmpty({ message: 'projectId is required.' })
+  @MaxLength(120)
   projectId!: string;
 
   @IsOptional()
@@ -20,14 +21,17 @@ export class CreateSlackChannelDto {
 
   @IsOptional()
   @IsString()
+  @MaxLength(64)
   slackChannelId?: string;
 
   @IsOptional()
   @IsString()
+  @MaxLength(120)
   slackChannelName?: string;
 
   @IsOptional()
   @IsString()
+  @MaxLength(2048)
   webhookUrl?: string;
 
   @IsOptional()

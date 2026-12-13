@@ -13,6 +13,8 @@ import {
 } from '@nestjs/common';
 import { FastifyReply } from 'fastify';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard';
+import { RolesGuard } from '../auth/roles.guard';
+import { Roles } from '../auth/roles.decorator';
 import { CurrentUser } from '../auth/current-user.decorator';
 import { DeployIntegrationsService } from './deploy-integrations.service';
 import {
@@ -43,11 +45,22 @@ export class DeployIntegrationsController {
     return this.deployIntegrationsService.getStatus(user.id, projectId);
   }
 
+  private isAllowedVercelNextUrl(rawUrl?: string): boolean {
+    if (!rawUrl) return false;
+    try {
+      const parsed = new URL(rawUrl);
+      return parsed.protocol === 'https:' && parsed.hostname === 'vercel.com';
+    } catch {
+      return false;
+    }
+  }
+
   /**
    * Generates a 1-click Vercel OAuth installation URL bound to the project.
    */
   @Get('vercel/oauth/url')
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('ADMIN', 'MEMBER')
   async getVercelOAuthUrl(
     @CurrentUser() user: any,
     @Query('projectId') projectId?: string,
@@ -91,8 +104,8 @@ export class DeployIntegrationsController {
           teamId,
         );
 
-      if (nextUrl && nextUrl.startsWith('https://vercel.com/')) {
-        return reply.status(302).redirect(nextUrl);
+      if (this.isAllowedVercelNextUrl(nextUrl)) {
+        return reply.status(302).redirect(nextUrl!);
       }
 
       return reply
@@ -107,7 +120,7 @@ export class DeployIntegrationsController {
       return reply
         .status(302)
         .redirect(
-          `${frontendUrl}/settings/integrations?vercel_error=${encodeURIComponent(err?.message || 'Vercel connection failed')}`,
+          `${frontendUrl}/settings/integrations?vercel_error=${encodeURIComponent('oauth_failed')}`,
         );
     }
   }
@@ -116,7 +129,8 @@ export class DeployIntegrationsController {
    * Fallback 1-step Vercel token connect (unlocks project dropdown when OAuth app is not configured).
    */
   @Post('vercel/connect-token')
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('ADMIN', 'MEMBER')
   @HttpCode(HttpStatus.OK)
   async connectVercelWithToken(
     @CurrentUser() user: any,
@@ -151,7 +165,8 @@ export class DeployIntegrationsController {
    * Links a selected Vercel project from the dropdown and performs immediate sync.
    */
   @Post('vercel/link-project')
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('ADMIN', 'MEMBER')
   @HttpCode(HttpStatus.OK)
   async linkVercelProject(
     @CurrentUser() user: any,
@@ -174,7 +189,8 @@ export class DeployIntegrationsController {
    * Disconnects the Vercel installation from a project.
    */
   @Post('vercel/disconnect')
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('ADMIN', 'MEMBER')
   @HttpCode(HttpStatus.OK)
   async disconnectVercel(
     @CurrentUser() user: any,
@@ -193,7 +209,8 @@ export class DeployIntegrationsController {
    * Connects a Render account once via API key to unlock the Render Service dropdown.
    */
   @Post('render/connect')
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('ADMIN', 'MEMBER')
   @HttpCode(HttpStatus.OK)
   async connectRender(
     @CurrentUser() user: any,
@@ -228,7 +245,8 @@ export class DeployIntegrationsController {
    * Links a selected Render service from the dropdown and performs immediate sync.
    */
   @Post('render/link-service')
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('ADMIN', 'MEMBER')
   @HttpCode(HttpStatus.OK)
   async linkRenderService(
     @CurrentUser() user: any,
@@ -251,7 +269,8 @@ export class DeployIntegrationsController {
    * Disconnects the Render installation from a project.
    */
   @Post('render/disconnect')
-  @UseGuards(JwtAuthGuard)
+  @UseGuards(JwtAuthGuard, RolesGuard)
+  @Roles('ADMIN', 'MEMBER')
   @HttpCode(HttpStatus.OK)
   async disconnectRender(
     @CurrentUser() user: any,

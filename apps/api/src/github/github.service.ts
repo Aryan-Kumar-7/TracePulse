@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { BadGatewayException, BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import {
   GithubCommitSummary,
@@ -90,7 +90,7 @@ export class GithubService {
       queryParams.set('until', params.until.toISOString());
     }
 
-    const url = `${this.apiBaseUrl}/repos/${owner}/${repo}/commits?${queryParams.toString()}`;
+    const url = `${this.apiBaseUrl}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/commits?${queryParams.toString()}`;
 
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 10_000);
@@ -183,7 +183,7 @@ export class GithubService {
       return null;
     }
 
-    const url = `${this.apiBaseUrl}/repos/${owner}/${repo}/commits/${encodeURIComponent(sha)}`;
+    const url = `${this.apiBaseUrl}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/commits/${encodeURIComponent(sha)}`;
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 10_000);
 
@@ -252,14 +252,19 @@ export class GithubService {
     targetContext?: GithubTargetContext,
   ): Promise<GithubIssueResult> {
     if (!this.isConfigured(targetContext)) {
-      throw new Error(
+      throw new BadRequestException(
         'GitHub integration is not configured. Please connect a GitHub App or set GITHUB_TOKEN.',
       );
     }
 
     const owner = targetContext?.owner || this.owner;
     const repo = targetContext?.repo || this.repo;
-    const url = `${this.apiBaseUrl}/repos/${owner}/${repo}/issues`;
+    if (!owner || !repo) {
+      throw new BadRequestException(
+        'GitHub repository owner and name are required to create an issue.',
+      );
+    }
+    const url = `${this.apiBaseUrl}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/issues`;
 
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 12_000);
@@ -282,7 +287,9 @@ export class GithubService {
 
       if (!res.ok) {
         const errorText = await res.text().catch(() => '');
-        throw new Error(`GitHub Issue creation failed on ${owner}/${repo} (HTTP ${res.status}): ${errorText}`);
+        throw new BadGatewayException(
+          `GitHub Issue creation failed on ${owner}/${repo} (HTTP ${res.status}): ${errorText.slice(0, 200)}`,
+        );
       }
 
       const data = (await res.json()) as any;
@@ -309,7 +316,7 @@ export class GithubService {
   ): Promise<GithubIssueResult | null> {
     const owner = targetContext?.owner || this.owner;
     const repo = targetContext?.repo || this.repo;
-    const url = `${this.apiBaseUrl}/repos/${owner}/${repo}/issues/${issueNumber}`;
+    const url = `${this.apiBaseUrl}/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/issues/${issueNumber}`;
 
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 8_000);

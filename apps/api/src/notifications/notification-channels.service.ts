@@ -214,7 +214,20 @@ export class NotificationChannelsService {
     input: UpdateChannelInput,
     expectedType?: NotificationChannelType,
   ): Promise<NotificationChannelView> {
-    await this.resolveOwnedChannel(channelId, userId, expectedType);
+    const channel = await this.resolveOwnedChannel(
+      channelId,
+      userId,
+      expectedType,
+    );
+
+    if (
+      input.slackChannelId !== undefined &&
+      !channel.project.slackInstallation
+    ) {
+      throw new BadRequestException(
+        'Slack workspace must be connected via OAuth before assigning workspace channels.',
+      );
+    }
 
     const data: Record<string, any> = {};
     if (input.name !== undefined) data.name = input.name.trim();

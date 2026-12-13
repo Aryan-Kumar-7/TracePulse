@@ -9,6 +9,7 @@ import {
 } from '@tracepulse/shared';
 import { normalizeExportTraceRequest } from './otlp.normalizer';
 import { hashApiKey } from '../auth/api-key.util';
+import { checkRateLimit } from '../common/rate-limit.guard';
 
 export interface IngestionResult {
   totalSpans: number;
@@ -43,12 +44,21 @@ export class IngestionService {
       const keyHash = hashApiKey(key);
       const apiKey = await this.prisma.apiKey.findUnique({
         where: { keyHash },
-        select: { id: true, projectId: true },
+        select: { id: true, projectId: true, rateLimit: true },
       });
 
       if (!apiKey) {
         throw new UnauthorizedException(
           'Invalid or revoked TracePulse API Key. Check your x-tracepulse-key header.',
+        );
+      }
+
+      if (apiKey.rateLimit && apiKey.rateLimit > 0) {
+        await checkRateLimit(
+          this.redisService,
+          `ratelimit:apikey:${apiKey.id}`,
+          apiKey.rateLimit,
+          60,
         );
       }
 
@@ -63,6 +73,15 @@ export class IngestionService {
         );
 
       return apiKey.projectId;
+    }
+
+    const isProduction =
+      this.configService?.get<string>('nodeEnv') === 'production' ||
+      process.env.NODE_ENV === 'production';
+    if (isProduction) {
+      throw new UnauthorizedException(
+        'TracePulse API Key is required. Provide x-tracepulse-key header.',
+      );
     }
 
     // Graceful unauthenticated fallback for local debugging & test harnesses
