@@ -29,6 +29,7 @@ export class ClickHouseBatchService implements OnModuleInit, OnModuleDestroy {
   private isFlushing = false;
   private flushTimer: NodeJS.Timeout | null = null;
   private loopPromise: Promise<void> | null = null;
+  private flushPromise: Promise<number> | null = null;
 
   constructor(
     private readonly redisService: RedisService,
@@ -73,6 +74,11 @@ export class ClickHouseBatchService implements OnModuleInit, OnModuleDestroy {
       );
     }
 
+    // Wait for any in-flight flush before doing final drain
+    if (this.flushPromise) {
+      await this.flushPromise.catch(() => 0);
+    }
+
     // Flush any remaining buffered items before shutdown
     await this.flushBuffer();
     this.logger.log('ClickHouse batch consumer stopped successfully.');
@@ -114,11 +120,13 @@ export class ClickHouseBatchService implements OnModuleInit, OnModuleDestroy {
    * Ticker that periodically checks if the buffer should be flushed by elapsed time.
    */
   private startPeriodicFlushTicker(): void {
-    this.flushTimer = setInterval(async () => {
-      if (!this.isRunning) return;
+    this.flushTimer = setInterval(() => {
+      if (!this.isRunning || this.isFlushing) return;
 
       if (this.spanBuffer.shouldFlush()) {
-        await this.flushBuffer();
+        void this.flushBuffer().catch((err) =>
+          this.logger.warn(`Periodic flush error: ${err?.message || err}`),
+        );
       }
     }, 250);
   }
@@ -128,10 +136,16 @@ export class ClickHouseBatchService implements OnModuleInit, OnModuleDestroy {
    */
   private startConsumerLoop(): void {
     this.loopPromise = (async () => {
-      const redis = this.redisService.getClient();
-
       // First, read any pending unacknowledged messages assigned to this group (ID: 0)
-      await this.readFromStream('0', 100);
+      try {
+        await this.readFromStream('0', 100);
+      } catch (err: any) {
+        if (this.isRunning) {
+          this.logger.warn(
+            `Failed to drain pending Redis stream messages on startup: ${err?.message || err}`,
+          );
+        }
+      }
 
       // Next, continuously read new incoming messages (ID: >)
       while (this.isRunning) {
@@ -227,53 +241,58 @@ export class ClickHouseBatchService implements OnModuleInit, OnModuleDestroy {
     }
 
     this.isFlushing = true;
-    const { spans, messageIds } = this.spanBuffer.drain();
+    const runFlush = async (): Promise<number> => {
+      const { spans, messageIds } = this.spanBuffer.drain();
 
-    if (spans.length === 0) {
-      this.isFlushing = false;
-      return 0;
-    }
-
-    const startTime = performance.now();
-    try {
-      const rows = spans.map(mapSpanToClickHouseRow);
-
-      // Bulk INSERT into ClickHouse
-      await this.clickhouseService.getClient().insert({
-        table: 'spans',
-        values: rows,
-        format: 'JSONEachRow',
-      });
-
-      // Confirm at-least-once persistence by acknowledging Redis stream messages
-      if (messageIds.length > 0) {
-        const redis = this.redisService.getClient();
-        await redis.xack(this.streamKey, this.consumerGroup, ...messageIds);
+      if (spans.length === 0) {
+        return 0;
       }
 
-      const durationMs = Math.round((performance.now() - startTime) * 100) / 100;
-      this.logger.log(
-        `Flushed batch of ${spans.length} spans (${messageIds.length} Redis msgs) to ClickHouse in ${durationMs}ms`,
-      );
+      const startTime = performance.now();
+      try {
+        const rows = spans.map(mapSpanToClickHouseRow);
 
-      return spans.length;
-    } catch (err: any) {
-      this.logger.error(
-        `Failed to flush batch of ${spans.length} spans to ClickHouse: ${err?.message || err}`,
-        err?.stack,
-      );
+        // Bulk INSERT into ClickHouse
+        await this.clickhouseService.getClient().insert({
+          table: 'spans',
+          values: rows,
+          format: 'JSONEachRow',
+        });
 
-      // Put the items back into the buffer so they are not lost
-      // Grouping them under their original messageIds
-      for (let i = 0; i < spans.length; i++) {
-        const msgId = messageIds[Math.min(i, messageIds.length - 1)] || '';
-        this.spanBuffer.add([spans[i]], msgId);
+        // Confirm at-least-once persistence by acknowledging Redis stream messages
+        if (messageIds.length > 0) {
+          const redis = this.redisService.getClient();
+          await redis.xack(this.streamKey, this.consumerGroup, ...messageIds);
+        }
+
+        const durationMs = Math.round((performance.now() - startTime) * 100) / 100;
+        this.logger.log(
+          `Flushed batch of ${spans.length} spans (${messageIds.length} Redis msgs) to ClickHouse in ${durationMs}ms`,
+        );
+
+        return spans.length;
+      } catch (err: any) {
+        this.logger.error(
+          `Failed to flush batch of ${spans.length} spans to ClickHouse: ${err?.message || err}`,
+          err?.stack,
+        );
+
+        // Put the items back into the buffer so they are not lost
+        // Grouping them under their original messageIds
+        for (let i = 0; i < spans.length; i++) {
+          const msgId = messageIds[Math.min(i, messageIds.length - 1)] || '';
+          this.spanBuffer.add([spans[i]], msgId);
+        }
+
+        return 0;
+      } finally {
+        this.isFlushing = false;
+        this.flushPromise = null;
       }
+    };
 
-      return 0;
-    } finally {
-      this.isFlushing = false;
-    }
+    this.flushPromise = runFlush();
+    return this.flushPromise;
   }
 
   /**

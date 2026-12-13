@@ -32,9 +32,23 @@ export class CryptoService {
    * and signing secrets at rest.
    */
   getEncryptionSecret(): string {
+    const internalConfig = (this.configService as any)?.internalConfig as
+      | Record<string, unknown>
+      | undefined;
+    const internalEnc =
+      typeof internalConfig?.NOTIFICATION_ENCRYPTION_KEY === 'string'
+        ? internalConfig.NOTIFICATION_ENCRYPTION_KEY.trim()
+        : undefined;
+    const internalJwt =
+      typeof internalConfig?.['auth.jwtSecret'] === 'string'
+        ? internalConfig['auth.jwtSecret'].trim()
+        : undefined;
+
     const configured =
-      process.env.NOTIFICATION_ENCRYPTION_KEY?.trim() ||
+      internalEnc ||
       this.configService?.get<string>('NOTIFICATION_ENCRYPTION_KEY')?.trim() ||
+      process.env.NOTIFICATION_ENCRYPTION_KEY?.trim() ||
+      internalJwt ||
       this.configService?.get<string>('auth.jwtSecret')?.trim() ||
       process.env.JWT_SECRET?.trim();
 

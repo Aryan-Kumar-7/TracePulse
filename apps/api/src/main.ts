@@ -8,9 +8,19 @@ import { ConfigService } from '@nestjs/config';
 import fastifyCookie from '@fastify/cookie';
 import { AppModule } from './app.module';
 import { AuthConfig, createCorsOriginValidator } from './config/auth.config';
+import { AllExceptionsFilter } from './common/all-exceptions.filter';
 
 async function bootstrap() {
   const logger = new Logger('TracePulseGateway');
+
+  process.on('unhandledRejection', (reason: unknown) => {
+    const err = reason instanceof Error ? reason : new Error(String(reason));
+    logger.error(`Unhandled Promise Rejection: ${err.message}`, err.stack);
+  });
+
+  process.on('uncaughtException', (err: Error) => {
+    logger.error(`Uncaught Exception: ${err.message}`, err.stack);
+  });
 
   const app = await NestFactory.create<NestFastifyApplication>(
     AppModule,
@@ -19,6 +29,9 @@ async function bootstrap() {
     }),
     { rawBody: true },
   );
+
+  // Enable NestJS lifecycle shutdown hooks so OnModuleDestroy runs cleanly on SIGTERM/SIGINT
+  app.enableShutdownHooks();
 
   const configService = app.get(ConfigService);
   const authConfig = configService.getOrThrow<AuthConfig>('auth');
@@ -40,6 +53,8 @@ async function bootstrap() {
       'x-tracepulse-key',
     ],
   });
+
+  app.useGlobalFilters(new AllExceptionsFilter());
 
   app.useGlobalPipes(
     new ValidationPipe({

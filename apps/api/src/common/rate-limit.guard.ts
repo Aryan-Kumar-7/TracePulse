@@ -4,6 +4,7 @@ import {
   HttpException,
   HttpStatus,
   Injectable,
+  OnModuleDestroy,
   Optional,
   SetMetadata,
 } from '@nestjs/common';
@@ -75,8 +76,16 @@ export async function checkRateLimit(
   const existing = memoryStore.get(bucketKey);
   if (!existing || existing.expiresAt <= now) {
     if (memoryStore.size >= MAX_MEMORY_BUCKETS) {
-      const firstKey = memoryStore.keys().next().value;
-      if (firstKey) memoryStore.delete(firstKey);
+      // First prune expired entries to avoid evicting active rate-limit windows
+      for (const [k, v] of memoryStore.entries()) {
+        if (v.expiresAt <= now) {
+          memoryStore.delete(k);
+        }
+      }
+      if (memoryStore.size >= MAX_MEMORY_BUCKETS) {
+        const firstKey = memoryStore.keys().next().value;
+        if (firstKey) memoryStore.delete(firstKey);
+      }
     }
     memoryStore.set(bucketKey, {
       count: 1,
@@ -98,13 +107,17 @@ export async function checkRateLimit(
  * Redis-backed (with in-memory fallback) rate-limiting guard for auth and public webhook routes.
  */
 @Injectable()
-export class RateLimitGuard implements CanActivate {
+export class RateLimitGuard implements CanActivate, OnModuleDestroy {
   private readonly memoryBuckets = new Map<string, MemoryBucket>();
 
   constructor(
     @Optional() private readonly reflector?: Reflector,
     @Optional() private readonly redisService?: RedisService,
   ) {}
+
+  onModuleDestroy() {
+    this.memoryBuckets.clear();
+  }
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const handler = context.getHandler();

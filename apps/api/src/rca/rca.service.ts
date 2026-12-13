@@ -1,4 +1,5 @@
 import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { ClickHouseService } from '../clickhouse/clickhouse.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { SpanTreeService } from './span-tree.service';
 import { ClickHouseProjectScope } from './trace-search-query';
@@ -26,7 +27,7 @@ export class RcaService {
 
   constructor(
     private readonly prisma: PrismaService,
-    private readonly _clickhouseService: any,
+    private readonly _clickhouseService: ClickHouseService,
     private readonly spanTreeService: SpanTreeService,
     private readonly aiDiagnosisService: AiDiagnosisService,
     private readonly githubService: GithubService,

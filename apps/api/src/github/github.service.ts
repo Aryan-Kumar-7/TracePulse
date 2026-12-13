@@ -75,8 +75,12 @@ export class GithubService {
   ): Promise<GithubCommitSummary[]> {
     const branch = params?.branch || 'main';
     const limit = params?.limit || 20;
-    const owner = targetContext?.owner || this.owner;
-    const repo = targetContext?.repo || this.repo;
+    const owner = (targetContext?.owner || this.owner || '').trim();
+    const repo = (targetContext?.repo || this.repo || '').trim();
+
+    if (!owner || !repo) {
+      return [];
+    }
 
     const queryParams = new URLSearchParams({
       sha: branch,

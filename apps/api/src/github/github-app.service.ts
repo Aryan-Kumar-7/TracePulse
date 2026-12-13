@@ -1,4 +1,10 @@
-import { BadGatewayException, BadRequestException, Injectable, Logger } from '@nestjs/common';
+import {
+  BadGatewayException,
+  BadRequestException,
+  Injectable,
+  Logger,
+  OnModuleDestroy,
+} from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import * as crypto from 'crypto';
 import {
@@ -12,7 +18,7 @@ interface CachedToken {
 }
 
 @Injectable()
-export class GithubAppService {
+export class GithubAppService implements OnModuleDestroy {
   private readonly logger = new Logger(GithubAppService.name);
   private readonly apiBaseUrl: string;
   private readonly appId: string | undefined;
@@ -42,6 +48,10 @@ export class GithubAppService {
       this.configService.get<string>('GITHUB_APP_SLUG') ||
       process.env.GITHUB_APP_SLUG ||
       'tracepulse-apm';
+  }
+
+  onModuleDestroy() {
+    this.tokenCache.clear();
   }
 
   /**
@@ -158,6 +168,13 @@ export class GithubAppService {
       const token = data.token as string;
       const expiresAt = data.expires_at ? new Date(data.expires_at).getTime() : now + 55 * 60 * 1000;
 
+      if (this.tokenCache.size >= 100) {
+        for (const [id, entry] of this.tokenCache.entries()) {
+          if (entry.expiresAt <= now) {
+            this.tokenCache.delete(id);
+          }
+        }
+      }
       this.tokenCache.set(installationId, { token, expiresAt });
       this.logger.debug(
         `Minted new GitHub App installation token for installation ${installationId} (expires: ${new Date(expiresAt).toISOString()})`,

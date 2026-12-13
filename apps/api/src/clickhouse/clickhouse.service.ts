@@ -28,18 +28,52 @@ export class ClickHouseService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * Runs idempotent ClickHouse schema migrations so existing local Docker volumes
-   * upgrade automatically without losing previously ingested spans.
+   * Runs idempotent ClickHouse schema initialization and migrations matching
+   * `docker/clickhouse/init-db.sql` so both fresh and existing Docker volumes
+   * have the exact required `default.spans` schema without losing ingested spans.
    */
   async ensureSchema(): Promise<void> {
     if (!this.client) return;
 
+    const configuredDb = this.configService.get<string>('clickhouse.db', 'default');
+    const safeDb = /^[a-zA-Z0-9_]+$/.test(configuredDb) ? configuredDb : 'default';
+
     try {
       await this.client.command({
-        query:
-          "ALTER TABLE default.spans ADD COLUMN IF NOT EXISTS project_id LowCardinality(String) DEFAULT 'default'",
+        query: `CREATE DATABASE IF NOT EXISTS ${safeDb}`,
       });
-      this.logger.log('Verified ClickHouse default.spans project_id column.');
+
+      await this.client.command({
+        query: `
+          CREATE TABLE IF NOT EXISTS ${safeDb}.spans (
+            project_id LowCardinality(String) DEFAULT 'default',
+            trace_id UUID,
+            span_id String,
+            parent_span_id String,
+            service_name LowCardinality(String),
+            name LowCardinality(String),
+            kind LowCardinality(String),
+            start_time DateTime64(6, 'UTC'),
+            end_time DateTime64(6, 'UTC'),
+            duration_ms Float64,
+            status_code LowCardinality(String),
+            status_message String,
+            attributes Map(String, String),
+            events_nested Nested(
+              time DateTime64(6, 'UTC'),
+              name String,
+              attributes Map(String, String)
+            )
+          ) ENGINE = MergeTree()
+          PARTITION BY toYYYYMM(start_time)
+          ORDER BY (project_id, service_name, status_code, start_time, trace_id)
+        `,
+      });
+
+      await this.client.command({
+        query: `ALTER TABLE ${safeDb}.spans ADD COLUMN IF NOT EXISTS project_id LowCardinality(String) DEFAULT 'default'`,
+      });
+      this.logger.log(`Verified ClickHouse ${safeDb}.spans schema and project_id column.`);
     } catch (err: any) {
       this.logger.warn(
         `Could not verify ClickHouse schema migration on startup: ${err?.message || err}`,

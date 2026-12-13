@@ -37,8 +37,10 @@ export interface ClickHouseMetricsRow {
 @Injectable()
 export class AnomalyDetectorService implements OnModuleInit, OnModuleDestroy {
   private readonly logger = new Logger(AnomalyDetectorService.name);
+  private warmupTimer: NodeJS.Timeout | null = null;
   private checkInterval: NodeJS.Timeout | null = null;
   private isChecking = false;
+  private isDestroyed = false;
 
   constructor(
     private readonly clickhouseService: ClickHouseService,
@@ -48,16 +50,25 @@ export class AnomalyDetectorService implements OnModuleInit, OnModuleDestroy {
   ) {}
 
   onModuleInit() {
+    this.isDestroyed = false;
+
+    if (process.env.NODE_ENV === 'test' || process.env.VITEST) {
+      return;
+    }
+
     this.logger.log('Starting Anomaly & Regression Detection service (evaluating every 30s)...');
 
     // Run first check after a brief warmup delay (5s), then every 30s
-    setTimeout(() => {
+    this.warmupTimer = setTimeout(() => {
+      this.warmupTimer = null;
+      if (this.isDestroyed) return;
       this.runCheck().catch((err) =>
         this.logger.error(`Initial anomaly check failed: ${err?.message || err}`),
       );
     }, 5000);
 
     this.checkInterval = setInterval(() => {
+      if (this.isDestroyed) return;
       this.runCheck().catch((err) =>
         this.logger.error(`Scheduled anomaly check failed: ${err?.message || err}`),
       );
@@ -65,6 +76,11 @@ export class AnomalyDetectorService implements OnModuleInit, OnModuleDestroy {
   }
 
   onModuleDestroy() {
+    this.isDestroyed = true;
+    if (this.warmupTimer) {
+      clearTimeout(this.warmupTimer);
+      this.warmupTimer = null;
+    }
     if (this.checkInterval) {
       clearInterval(this.checkInterval);
       this.checkInterval = null;
@@ -223,7 +239,7 @@ export class AnomalyDetectorService implements OnModuleInit, OnModuleDestroy {
     anomaliesBreached: number;
     incidents: Incident[];
   }> {
-    if (this.isChecking) {
+    if (this.isChecking || this.isDestroyed) {
       return { evaluatedServices: 0, anomaliesBreached: 0, incidents: [] };
     }
 
